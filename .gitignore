@@ -9,3 +9,10 @@ build/
 coverage/
 *.log
 .DS_Store
+test-results/
+playwright-report/
+blob-report/
+.vercel
+next-env.d.ts
+*.tsbuildinfo
+.turbo/
