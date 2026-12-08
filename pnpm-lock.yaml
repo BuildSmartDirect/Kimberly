@@ -260,16 +260,26 @@ importers:
         version: 2.1.9(@types/node@22.20.7)(supports-color@8.1.1)(terser@5.51.4)
 
   packages/auth:
-    devDependencies:
+    dependencies:
       '@kimberly/config':
         specifier: workspace:*
         version: link:../config
+      '@kimberly/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: ^0.38.2
+        version: 0.38.4(@opentelemetry/api@1.10.0)(@types/pg@8.6.1)(@types/react@19.3.3)(postgres@3.4.10)(react@19.3.1)
+    devDependencies:
       eslint:
         specifier: ^9.17.0
         version: 9.39.5(jiti@1.21.7)(supports-color@8.1.1)
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.7)(supports-color@8.1.1)(terser@5.51.4)
 
   packages/config:
     dependencies:
