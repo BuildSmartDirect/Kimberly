@@ -1,2 +1,2 @@
-// writeAudit() and structured logging are added in Phase 1.
-export {};
+export { type AuditEntry, writeAudit } from "./audit";
+export { createLogger, type Logger } from "./logger";
