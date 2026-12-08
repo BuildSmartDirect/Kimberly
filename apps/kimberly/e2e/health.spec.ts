@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("homepage shows Kimberly is online", async ({ page }) => {
+test("homepage redirects an unauthenticated visitor to sign-in", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Kimberly is online" })).toBeVisible();
+  await expect(page).toHaveURL(/\/sign-in/);
 });
 
 test("/api/health returns ok status", async ({ request }) => {

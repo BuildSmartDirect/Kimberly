@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "./env";
 
+const REQUIRED = {
+  CLERK_SECRET_KEY: "sk_test_x",
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_x",
+  CLERK_WEBHOOK_SECRET: "whsec_x",
+  DATABASE_URL: "postgresql://user:pass@localhost:5432/postgres",
+};
+
 describe("loadEnv", () => {
   it("defaults NODE_ENV to development and allows no Sentry DSN", () => {
-    const result = loadEnv({});
+    const result = loadEnv(REQUIRED);
     expect(result.NODE_ENV).toBe("development");
     expect(result.SENTRY_DSN).toBeUndefined();
   });
 
   it("accepts a valid Sentry DSN", () => {
     const result = loadEnv({
+      ...REQUIRED,
       NODE_ENV: "development",
       SENTRY_DSN: "https://example.ingest.sentry.io/123",
     });
@@ -17,14 +25,24 @@ describe("loadEnv", () => {
   });
 
   it("rejects an invalid NODE_ENV value", () => {
-    expect(() => loadEnv({ NODE_ENV: "staging" })).toThrow(/Invalid environment variables/);
+    expect(() => loadEnv({ ...REQUIRED, NODE_ENV: "staging" })).toThrow(/Invalid environment variables/);
   });
 
   it("rejects a malformed Sentry DSN", () => {
-    expect(() => loadEnv({ SENTRY_DSN: "not-a-url" })).toThrow(/Invalid environment variables/);
+    expect(() => loadEnv({ ...REQUIRED, SENTRY_DSN: "not-a-url" })).toThrow(/Invalid environment variables/);
   });
 
   it("requires SENTRY_DSN in production", () => {
-    expect(() => loadEnv({ NODE_ENV: "production" })).toThrow(/SENTRY_DSN is required/);
+    expect(() => loadEnv({ ...REQUIRED, NODE_ENV: "production" })).toThrow(/SENTRY_DSN is required/);
+  });
+
+  it("rejects a missing Clerk secret key", () => {
+    const { CLERK_SECRET_KEY: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/CLERK_SECRET_KEY/);
+  });
+
+  it("rejects a missing DATABASE_URL", () => {
+    const { DATABASE_URL: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/DATABASE_URL/);
   });
 });

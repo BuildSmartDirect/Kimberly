@@ -6,6 +6,20 @@ export const envSchema = z.object({
   // Sentry (optional in development; required in production so errors are captured)
   SENTRY_DSN: z.string().url().optional(),
   NEXT_PUBLIC_SENTRY_DSN: z.string().url().optional(),
+
+  // Phase 1 — Clerk auth
+  CLERK_SECRET_KEY: z.string().min(1),
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string().min(1),
+  CLERK_WEBHOOK_SECRET: z.string().min(1),
+
+  // Phase 1 — Postgres (pooled connection; DIRECT_URL is only used by packages/db's
+  // migration/seed scripts, never by the running app, so it's not validated here)
+  DATABASE_URL: z.string().min(1),
+
+  // Phase 1 — Supabase API keys, not needed until Phase 3's Storage; kept optional for now
+  NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
+  SUPABASE_SECRET_KEY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -26,5 +40,3 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
   return parsed.data;
 }
-
-export const env = loadEnv();
