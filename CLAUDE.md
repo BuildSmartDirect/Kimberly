@@ -97,6 +97,7 @@ pnpm test             # unit + integration tests
 pnpm test:e2e         # Playwright end-to-end tests
 pnpm db:generate      # create a migration from schema changes
 pnpm db:migrate       # apply migrations
+pnpm --filter @kimberly/db db:seed   # make OWNER_CLERK_USER_ID the owner of tenant build-smart-direct
 ```
 
 Keep this list up to date when scripts change.

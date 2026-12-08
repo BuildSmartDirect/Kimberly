@@ -1,2 +1,2 @@
-// Drizzle schema, migrations and RLS policies are added in Phase 1.
-export {};
+export * from "./schema";
+export { getDb, withTenant, type Database } from "./client";

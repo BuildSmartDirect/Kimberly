@@ -6,7 +6,9 @@ See [`CLAUDE.md`](./CLAUDE.md) for the tech stack, security rules, and how to wo
 
 ## Status
 
-Phase 0 (foundation) complete: Turborepo + pnpm monorepo, the `apps/kimberly` Next.js app with a health check, CI, and Sentry wiring. No business logic, auth, or database schema yet — that starts in Phase 1.
+Phase 0 (foundation) complete. Phase 1 (secure admin shell) in progress: Clerk sign-in with MFA, Postgres
+RLS + an append-only audit log, a protected dashboard, and an Audit Log page. See
+[`docs/reviews/phase-1.md`](./docs/reviews/phase-1.md) for what's done and what's still open.
 
 ## Setup
 
