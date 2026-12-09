@@ -17,7 +17,7 @@ export type CostResult = { costCents: number; pricingKnown: boolean };
 export function calculateCostCents(model: string, inputTokens: number, outputTokens: number): CostResult {
   const pricing = MODEL_PRICING[model];
   if (!pricing) {
-    console.warn(`[pricing] No pricing entry for model "${model}" — recording cost as 0. Add it to brain/pricing.ts.`);
+    console.warn("[pricing] No pricing entry for requested model — recording cost as 0. Add it to brain/pricing.ts.");
     return { costCents: 0, pricingKnown: false };
   }
 
