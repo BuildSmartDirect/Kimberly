@@ -12,21 +12,25 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.115",
+    "@ai-sdk/react": "^4.0.196",
     "@clerk/nextjs": "^6.9.6",
     "@kimberly/auth": "workspace:*",
     "@kimberly/config": "workspace:*",
     "@kimberly/db": "workspace:*",
     "@kimberly/logger": "workspace:*",
     "@sentry/nextjs": "^8.47.0",
+    "ai": "^7.1.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.38.2",
     "next": "^15.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "server-only": "^0.0.1",
     "svix": "^1.42.0",
     "tailwind-merge": "^2.5.5",
-    "zod": "^3.24.0"
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",

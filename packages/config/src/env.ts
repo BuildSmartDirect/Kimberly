@@ -20,6 +20,14 @@ export const envSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
   SUPABASE_SECRET_KEY: z.string().optional(),
+
+  // Phase 2 — Anthropic (Vercel AI SDK)
+  ANTHROPIC_API_KEY: z.string().min(1),
+  // Ops-level fallback default model. See apps/kimberly/src/brain/models.ts
+  // for the full DB (owner_profile.selectedModel) > env > hardcoded-default
+  // precedence — this is optional because the hardcoded default always wins
+  // if neither is set.
+  AI_MODEL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
