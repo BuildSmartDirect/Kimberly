@@ -28,7 +28,7 @@ describe("calculateCostCents", () => {
     const result = calculateCostCents("not-a-real-model", 1000, 1000);
 
     expect(result).toEqual({ costCents: 0, pricingKnown: false });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("not-a-real-model"));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("No pricing entry for requested model"));
 
     warn.mockRestore();
   });
