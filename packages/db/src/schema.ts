@@ -1,5 +1,16 @@
 import { sql } from "drizzle-orm";
-import { check, jsonb, pgPolicy, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 /**
  * Every tenant-scoped table filters rows using this Postgres session variable,
@@ -75,5 +86,80 @@ export const auditLog = pgTable(
       using: sql`${table.tenantId} = ${currentTenantId}`,
     }),
     check("audit_log_result_check", sql`${table.result} in ('success', 'failure', 'denied')`),
+  ],
+).enableRLS();
+
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    title: text("title").notNull().default("New conversation"),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("conversations_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    index("conversations_user_id_idx").on(table.userId),
+  ],
+).enableRLS();
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    // Denormalized, same pattern as audit_log.tenantId, so the RLS policy
+    // below doesn't need a join back through conversations.
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    role: text("role").notNull(),
+    content: text("content").notNull(),
+    model: text("model"),
+    tokensIn: integer("tokens_in"),
+    tokensOut: integer("tokens_out"),
+    costCents: integer("cost_cents").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("messages_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    check("messages_role_check", sql`${table.role} in ('user', 'assistant')`),
+    index("messages_conversation_id_idx").on(table.conversationId),
+  ],
+).enableRLS();
+
+export const ownerProfile = pgTable(
+  "owner_profile",
+  {
+    // One row per tenant; tenantId itself is the primary key so the
+    // singleton is a real database constraint, not just app logic.
+    tenantId: uuid("tenant_id")
+      .primaryKey()
+      .references(() => tenants.id),
+    content: text("content").notNull().default(""),
+    selectedModel: text("selected_model"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id),
+  },
+  (table) => [
+    pgPolicy("owner_profile_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
   ],
 ).enableRLS();

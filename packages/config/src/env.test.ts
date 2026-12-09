@@ -6,6 +6,7 @@ const REQUIRED = {
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_x",
   CLERK_WEBHOOK_SECRET: "whsec_x",
   DATABASE_URL: "postgresql://user:pass@localhost:5432/postgres",
+  ANTHROPIC_API_KEY: "sk-ant-test",
 };
 
 describe("loadEnv", () => {
@@ -44,5 +45,15 @@ describe("loadEnv", () => {
   it("rejects a missing DATABASE_URL", () => {
     const { DATABASE_URL: _omit, ...rest } = REQUIRED;
     expect(() => loadEnv(rest)).toThrow(/DATABASE_URL/);
+  });
+
+  it("rejects a missing ANTHROPIC_API_KEY", () => {
+    const { ANTHROPIC_API_KEY: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/ANTHROPIC_API_KEY/);
+  });
+
+  it("allows AI_MODEL to be unset", () => {
+    const result = loadEnv(REQUIRED);
+    expect(result.AI_MODEL).toBeUndefined();
   });
 });

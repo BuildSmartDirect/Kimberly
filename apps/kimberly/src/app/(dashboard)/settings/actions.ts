@@ -8,12 +8,13 @@ import {
   requireVerifiedSecondFactor,
   UnauthenticatedError,
 } from "@kimberly/auth";
-import { tenants } from "@kimberly/db";
+import { ownerProfile, tenants, withTenant } from "@kimberly/db";
 import { writeAudit } from "@kimberly/logger";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { AVAILABLE_MODELS } from "@/brain/models";
 import { db } from "@/lib/db";
 
 const renameTenantInput = z.object({
@@ -61,6 +62,110 @@ export async function renameTenantAction(formData: FormData): Promise<RenameTena
     action: "tenant.rename",
     target: `tenant:${actor.tenantId}`,
     inputsSummary: { from: previousName, to: parsed.data.name },
+    result: "success",
+  });
+
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+const updateOwnerProfileInput = z.object({
+  content: z.string().max(20_000),
+});
+
+export type UpdateOwnerProfileResult = { ok: true } | { ok: false; error: string };
+
+export async function updateOwnerProfileAction(formData: FormData): Promise<UpdateOwnerProfileResult> {
+  const { userId, sessionClaims } = await auth();
+
+  let actor;
+  try {
+    requireVerifiedSecondFactor(sessionClaims);
+    actor = await requireRole(db, userId, ["owner", "admin"]);
+  } catch (err) {
+    if (err instanceof UnauthenticatedError || err instanceof ForbiddenError || err instanceof MfaRequiredError) {
+      return { ok: false, error: "Not permitted." };
+    }
+    throw err;
+  }
+
+  const parsed = updateOwnerProfileInput.safeParse({ content: formData.get("content") });
+  if (!parsed.success) {
+    return { ok: false, error: "Profile text is too long." };
+  }
+
+  await withTenant(db, actor.tenantId, (tx) =>
+    tx
+      .insert(ownerProfile)
+      .values({ tenantId: actor.tenantId, content: parsed.data.content, updatedByUserId: actor.id })
+      .onConflictDoUpdate({
+        target: ownerProfile.tenantId,
+        set: { content: parsed.data.content, updatedByUserId: actor.id, updatedAt: new Date() },
+      }),
+  );
+
+  // Never log the profile text itself, only its length — it may contain
+  // sensitive business details.
+  await writeAudit(db, {
+    tenantId: actor.tenantId,
+    actorUserId: actor.id,
+    action: "settings.update",
+    target: "settings:owner_profile",
+    inputsSummary: { contentLength: parsed.data.content.length },
+    result: "success",
+  });
+
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+const AVAILABLE_MODEL_IDS = AVAILABLE_MODELS.map((model) => model.id) as [string, ...string[]];
+const updateModelInput = z.object({
+  model: z.enum(AVAILABLE_MODEL_IDS),
+});
+
+export type UpdateModelResult = { ok: true } | { ok: false; error: string };
+
+export async function updateModelAction(formData: FormData): Promise<UpdateModelResult> {
+  const { userId, sessionClaims } = await auth();
+
+  let actor;
+  try {
+    requireVerifiedSecondFactor(sessionClaims);
+    actor = await requireRole(db, userId, ["owner", "admin"]);
+  } catch (err) {
+    if (err instanceof UnauthenticatedError || err instanceof ForbiddenError || err instanceof MfaRequiredError) {
+      return { ok: false, error: "Not permitted." };
+    }
+    throw err;
+  }
+
+  const parsed = updateModelInput.safeParse({ model: formData.get("model") });
+  if (!parsed.success) {
+    return { ok: false, error: "Choose a valid model." };
+  }
+
+  const [before] = await withTenant(db, actor.tenantId, (tx) =>
+    tx.select().from(ownerProfile).where(eq(ownerProfile.tenantId, actor.tenantId)).limit(1),
+  );
+  const previousModel = before?.selectedModel ?? null;
+
+  await withTenant(db, actor.tenantId, (tx) =>
+    tx
+      .insert(ownerProfile)
+      .values({ tenantId: actor.tenantId, selectedModel: parsed.data.model, updatedByUserId: actor.id })
+      .onConflictDoUpdate({
+        target: ownerProfile.tenantId,
+        set: { selectedModel: parsed.data.model, updatedByUserId: actor.id, updatedAt: new Date() },
+      }),
+  );
+
+  await writeAudit(db, {
+    tenantId: actor.tenantId,
+    actorUserId: actor.id,
+    action: "settings.update",
+    target: "settings:ai_model",
+    inputsSummary: { from: previousModel, to: parsed.data.model },
     result: "success",
   });
 
