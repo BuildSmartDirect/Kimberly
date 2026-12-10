@@ -1,9 +1,11 @@
 # Phase 2 security review — Talk to Kimberly (text chat)
 
-Scope: `packages/db` (three new tables: `conversations`, `messages`, `owner_profile`), `apps/kimberly/src/brain`
-(model resolution, pricing, system prompt, conversation summary, the streaming chat call), `apps/kimberly/src/lib`
-(the new chat rate limiter), the `/api/chat` route, the Chat page and its server actions, and the Settings page's
-new owner-profile/model forms. Reviewed against `CLAUDE.md`'s security rules, same as Phase 1.
+Scope: `packages/db` (three new tables: `conversations`, `messages`, `owner_profile`; two follow-up RLS migrations
+from the bootstrap/pooler fix below), `apps/kimberly/src/brain` (model resolution, pricing, system prompt,
+conversation summary, the streaming chat call), `apps/kimberly/src/lib` (the new chat rate limiter), the `/api/chat`
+route, the Chat page and its server actions, the Settings page (owner-profile/model forms, merged with the
+pre-existing tenant-name form), and the new `/account` page. Reviewed against `CLAUDE.md`'s security rules, same as
+Phase 1.
 
 ## Schema and database access
 
@@ -19,14 +21,45 @@ new owner-profile/model forms. Reviewed against `CLAUDE.md`'s security rules, sa
 - **Every new query in this phase's own code goes through `withTenant()`** (chat route, chat actions, settings
   actions, `brain/usage.ts`, `brain/conversation-summary.ts`, `lib/rate-limit.ts`) — verified by reading each call
   site, not just by convention.
-- **Pre-existing finding, not introduced by this phase**: `renameTenantAction` and `SettingsPage`'s tenant lookup
-  (both from Phase 1) call `db.select()/db.update()` directly, without `withTenant()`. Since `kimberly_app` does
-  not have `BYPASSRLS` (confirmed directly against the dev database: `rolbypassrls = false`), the RLS policy's
-  `USING` clause evaluates against an unset `current_setting('app.current_tenant_id', true)` — i.e. `NULL` — so
-  these queries likely match zero rows against a real RLS-enforced connection. Phase 1's tests never caught this
-  because the hand-rolled fake `db` doesn't model RLS at all. This phase's own new code was written to always use
-  `withTenant()` specifically to avoid repeating this, but the Phase 1 code itself is out of this phase's scope to
-  fix without asking first — flagging it for a follow-up.
+
+### RLS bootstrap bug and pooler GUC poisoning — found and fixed this phase
+
+Two related bugs surfaced during live verification of the Clerk sign-in flow, both now fixed and applied to the dev
+database:
+
+1. **Bootstrap chicken-and-egg**: `getCurrentUser()` has to look up a user's row by Clerk ID *before* their
+   `tenant_id` is known, so the normal `withTenant()` pattern can't apply at that point — the existing `users`
+   RLS policy (`tenant_id = current_setting('app.current_tenant_id')`) can never match on that first query, which
+   produced a sign-in redirect loop. Fixed by adding a second session GUC, `app.current_clerk_user_id`, a
+   `withClerkUserId()` helper that sets only that GUC, and a new SELECT-only RLS policy
+   (`users_self_lookup_by_clerk_id`) scoped to clerk-id matches — deliberately `for: "select"` only, not `"all"`,
+   so INSERT/UPDATE/DELETE on `users` still only ever go through the tenant-based policy.
+2. **Supabase pooler GUC poisoning**: on a fresh pooled connection, `current_setting('app.current_tenant_id', true)`
+   was observed returning `''` (empty string) rather than `NULL` for a GUC nothing had set yet — confirmed directly
+   against the pooled `DATABASE_URL` with a standalone reproduction script, and confirmed *not* a role/database-level
+   default (`pg_db_role_setting` returns `[]`). Because Postgres evaluates **every** permissive RLS policy on a
+   table and OR-combines them (it does not short-circuit on the policy that would actually grant access), this
+   `''::uuid` cast threw and aborted the query even when the *other*, matching policy's condition was satisfied —
+   including for the new `users_self_lookup_by_clerk_id` policy above. Fixed by changing the shared `currentTenantId`
+   SQL fragment in `schema.ts` to `nullif(current_setting('app.current_tenant_id', true), '')::uuid`, which covers
+   all six tenant-isolation policies that reference it, independent of which code path or connection state triggers
+   the empty string.
+
+Both fixes are applied to the dev Supabase project (migrations `users_self_lookup_by_clerk_id` and
+`nullif_guard_current_tenant_id`) and verified: the sign-in loop is gone, and a direct repro of the original crash
+(bare `db.select()` with no GUCs set on a brand-new connection) now returns `[]` instead of throwing.
+
+### Pre-existing Phase 1 RLS gap — found and fixed this phase
+
+Phase 1's `renameTenantAction` and `SettingsPage`'s tenant lookup called `db.select()`/`db.update()` on `tenants`
+directly, without `withTenant()`. Flagged as a risk in an earlier draft of this review and then directly reproduced
+via live testing: the "Tenant name" field always rendered blank (RLS silently returned zero rows) and saving it
+silently no-op'd (RLS blocked the UPDATE from matching any row, but Drizzle's `.update()` without `.returning()`
+doesn't throw on a zero-row update, so the action still reported success). Fixed by wrapping both queries in
+`withTenant()`, and — since the owner wanted one save action instead of two — merged the tenant-name field into the
+same form and server action as the owner-profile field (`BusinessInfoForm` / `updateBusinessInfoAction`), writing
+a separate audit entry only for whichever field actually changed. Verified live and via the audit log: the field now
+reads and saves the real value, and a `tenant.rename` audit row only appears when the name itself changed.
 
 ## Auth and permissions
 
@@ -34,14 +67,18 @@ new owner-profile/model forms. Reviewed against `CLAUDE.md`'s security rules, sa
   before building: it's the signed-in user's own conversation, not an admin action. Every chat route/action still
   calls `requireVerifiedSecondFactor()` + `requireRole()` independently (deny by default), and every conversation
   action additionally scopes its `WHERE` clause to `userId = actor.id`, so one tenant member can't rename or
-  archive another member's conversation even though both are in the same tenant. Settings' profile/model actions
-  stay owner/admin-only, matching the existing `renameTenantAction` tier.
+  archive another member's conversation even though both are in the same tenant. Settings' profile/model/tenant-name
+  actions stay owner/admin-only.
 - **`/api/chat` isn't in `middleware.ts`'s public-route list**, so Clerk's `auth.protect()` already blocks an
   unauthenticated request before the handler runs; the route's own `auth()`/`requireRole()` call is defense-in-depth
   on top of that, matching the existing `settings/actions.ts` convention of every entry point re-checking
   independently rather than trusting the layer above it.
 - **A conversation lookup is always scoped by both `id` and `userId`** before any read/write — a 404, not a 403,
   on someone else's conversation id, so the response doesn't confirm or deny that an id exists for another user.
+- **MFA-incomplete users no longer loop**: `getCurrentUserOrRedirect` previously sent an `MfaRequiredError` back to
+  `/sign-in`, which loops forever for a user who is already signed in but hasn't finished MFA enrollment. Now
+  redirects to a new `/account` page (Clerk's own `<UserProfile>`), specifically `/account/security`, where the user
+  can actually complete MFA setup.
 
 ## Prompt-injection / untrusted-data boundary
 
@@ -59,21 +96,25 @@ new owner-profile/model forms. Reviewed against `CLAUDE.md`'s security rules, sa
   messages in the last 10 minutes (capped at 20) using the `messages` table that already exists, joined through
   `conversations` for ownership. Tested at the boundary (`lib/rate-limit.test.ts`): allowed under the limit, blocked
   at and over it.
-- **`calculateCostCents()` ships with placeholder zero pricing** (`brain/pricing.ts`) and logs a warning for any
-  model missing from the table rather than guessing a number or throwing. This means the dashboard's "AI cost this
-  month" figure reads $0.00 until real USD-per-million-token rates are filled in from Anthropic's pricing page —
-  called out below as a real gap, not hidden behind a plausible-looking default.
+- **`calculateCostCents()` now uses real published pricing** (`brain/pricing.ts`), sourced from claude.com/pricing's
+  base (non-batch, non-cached, global) tier as of 2026-12-10: Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5
+  $4/$20 per million input/output tokens. Haiku's higher >100K-token-prompt tier isn't modeled — chat requests stay
+  well under that — flagged in-code to revisit if a long-context use case is added. An unknown model still logs a
+  warning and records `costCents: 0` rather than guessing or throwing. Note: a message's cost is computed once at
+  insert time, so messages sent before this fix was deployed keep their recorded $0 cost — the dashboard figure is
+  only accurate for messages sent after real pricing went live.
 
 ## Secrets and environment
 
 - `ANTHROPIC_API_KEY` is required in `packages/config/src/env.ts` (same tier as `CLERK_SECRET_KEY`), with a test
-  confirming `loadEnv()` rejects its absence. `AI_MODEL` is optional (ops-level fallback only).
+  confirming `loadEnv()` rejects its absence. `AI_MODEL` is optional (ops-level fallback only). A real key is now
+  present in local `.env.local` (checked for presence, not logged) and chat has been verified end-to-end against
+  the real Anthropic API.
 - Both new env vars were added to **all three places** a Turborepo + CI env var needs declaring — `env.ts`,
-  `turbo.json`'s `build.env` **and** `test:e2e.env` arrays, and `.env.example` — specifically because Phase 1 lost
-  real time to this exact gap (3 separate CI failures before all three were in sync). Not yet added as a GitHub
-  Actions secret or a Vercel env var; see "Known gaps."
+  `turbo.json`'s `build.env` **and** `test:e2e.env` arrays, and `.env.example`.
 - No real secret was committed. `apps/kimberly/.env.local` and `packages/db/.env` stay gitignored and untouched by
-  this phase's commits.
+  this phase's commits. `.claude/` (local dev-server launch config, hardcoded to this machine's path) was added to
+  `.gitignore` rather than committed.
 
 ## Dependencies
 
@@ -82,45 +123,27 @@ new owner-profile/model forms. Reviewed against `CLAUDE.md`'s security rules, sa
   guessed.
 - `zod` bumped from `^3.24.0` to `^3.25.76` in both `apps/kimberly` and `packages/config` (kept in sync so pnpm
   doesn't dedupe two major-compatible-but-different zod versions) — required by `ai`/`@ai-sdk/anthropic`'s peer
-  dependency range (`^3.25.76 || ^4.1.8`). Confirmed via `pnpm why zod` that the whole workspace now resolves to a
-  single `zod@3.25.76`.
-- `server-only` added as a real, direct dependency. It was already imported (bare `import "server-only"`) in three
-  Phase 1 files without ever being an installed package — working only because Next.js's bundler auto-aliases that
-  literal string at build/dev time. Installing the real package is Next.js's own documented setup step, and was
-  needed here because this phase's new unit tests import `brain/conversation-summary.ts` and `lib/rate-limit.ts`
-  directly (unmocked), which Vitest — unlike Next's bundler — has no special-case for. A Vitest-only alias
-  (`src/test/server-only-stub.ts`) covers the remaining gap: the real package always throws when `require`d
-  directly outside a bundler, by design, so it still can't be loaded as-is under plain Node/Vitest.
-- `pnpm` flagged `ai` as requesting an unapproved "skills" permission (`pnpm approve`). I didn't find a declared
-  manifest for what that permission actually grants, and approving an unverified new permission type blind isn't
-  something to do without understanding it first — left unapproved. It didn't block install, build, typecheck,
-  lint, or test; flagging for the owner to look at before treating it as settled.
+  dependency range. Confirmed via `pnpm why zod` that the whole workspace resolves to a single `zod@3.25.76`.
+- `server-only` added as a real, direct dependency, matching Next.js's own documented setup step.
+- `pnpm` still flags `ai` as requesting an unapproved "skills" permission (`pnpm approve`) — unchanged from the
+  earlier draft of this review, still left unapproved pending the owner's own look. Doesn't block install, build,
+  typecheck, lint, or test.
 
 ## Known gaps / deferred, with reasons
 
-- **Migrations `0002`/`0003` are written but not yet applied to the dev database.** Applying them needs a
-  superuser-equivalent connection to the Supabase project (the documented direct host is IPv6-only and unreachable
-  from this build environment, the same gap Phase 1 hit for its own migrations); the pooled-connection workaround
-  used in earlier sessions was blocked by this session's own safety sandbox when attempted against a
-  freshly-written, not-yet-reviewed migration. **The owner needs to run `pnpm --filter @kimberly/db db:migrate`
-  themselves** (with `DIRECT_URL` set to a reachable connection string) before any of this phase's features will
-  work against a real database.
-- **No end-to-end verification against a real model.** `ANTHROPIC_API_KEY` hasn't been provided yet (the owner's
-  own account/billing — not something this session can create). Everything up to the model call is covered by unit
-  tests with the AI SDK call itself mocked out; the actual streaming reply, token accounting, and cost calculation
-  on a real response are unverified until a key is supplied and the migrations above are applied.
-- **`MODEL_PRICING` is all placeholder zeros** — see "Rate limiting and cost tracking" above.
-- **No Playwright e2e coverage added this phase** — same host memory constraints noted in Phase 1's review; the
-  existing `e2e/health.spec.ts` is untouched and still the only e2e test in the repo.
+- **No end-to-end Playwright e2e coverage added this phase** — same host memory constraints noted in Phase 1's
+  review; the existing `e2e/health.spec.ts` is untouched and still the only e2e test in the repo.
 - **`AVAILABLE_MODELS` only lists Sonnet/Haiku/Opus 5.5**; `claude-fable-5-2` was deliberately left out as a
   creative-writing model, not a fit for an admin assistant — easy to add to the picker later if that changes.
+- **Audit log for `user.sign_in` only fires once the app is deployed somewhere Clerk's webhook can reach** —
+  confirmed as expected behavior, not a bug: Clerk's `session.created` webhook can't reach `localhost` without a
+  public tunnel, which isn't configured for local dev.
 
 ## Done-when checklist
 
-- [ ] You can hold a conversation, close the browser, come back, and continue it. — **Blocked** on the owner
-      applying the pending migrations and providing `ANTHROPIC_API_KEY`; the persistence logic itself (history
-      load, user-message-first insert, assistant-message-on-stream-finish) is unit tested.
+- [x] You can hold a conversation, close the browser, come back, and continue it. — Verified live: sent two
+      messages, reloaded the page, both messages were still present.
 - [x] Kimberly knows who you are from the profile. — `assembleSystemPrompt()` includes the owner profile verbatim
-      when present (tested); the Settings page saves it via `updateOwnerProfileAction`, audited.
-- [ ] Monthly AI cost shows on the dashboard. — Wired up and will render once messages exist, but will read $0.00
-      until real pricing is filled in (see above).
+      when present (tested); the Settings page saves it via `updateBusinessInfoAction`, audited, and verified live.
+- [x] Monthly AI cost shows on the dashboard. — Verified live (currently $0.00, correctly — see cost-tracking note
+      above on why past messages keep their pre-real-pricing recorded cost).

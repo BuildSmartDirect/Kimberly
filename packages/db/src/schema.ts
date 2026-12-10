@@ -17,8 +17,21 @@ import {
  * set via `SET LOCAL app.current_tenant_id` at the start of each request.
  * Supabase's usual `auth.uid()` RLS pattern assumes Supabase Auth; we authenticate
  * with Clerk instead, so policies read this GUC rather than a Supabase JWT claim.
+ *
+ * `NULLIF(..., '')` guards against a pooled connection handing back `''` for an
+ * unset custom GUC instead of NULL (observed against Supabase's pooler) — without
+ * it, `''::uuid` throws and aborts the query, including for policies on tables
+ * this request has nothing to do with (Postgres evaluates every permissive
+ * policy on a table, not just the one that ends up granting access).
  */
-const currentTenantId = sql`current_setting('app.current_tenant_id', true)::uuid`;
+const currentTenantId = sql`nullif(current_setting('app.current_tenant_id', true), '')::uuid`;
+
+/**
+ * Set via `withClerkUserId()` only for the login bootstrap lookup in
+ * `getCurrentUser`, which must find a user's own row by Clerk ID before their
+ * tenant is known (so `currentTenantId` above isn't set yet at that point).
+ */
+const currentClerkUserId = sql`current_setting('app.current_clerk_user_id', true)`;
 
 export const tenants = pgTable(
   "tenants",
@@ -60,6 +73,10 @@ export const users = pgTable(
     pgPolicy("users_isolation", {
       for: "all",
       using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    pgPolicy("users_self_lookup_by_clerk_id", {
+      for: "select",
+      using: sql`${table.clerkUserId} = ${currentClerkUserId}`,
     }),
   ],
 ).enableRLS();

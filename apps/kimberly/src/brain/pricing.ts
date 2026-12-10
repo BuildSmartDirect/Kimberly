@@ -1,15 +1,15 @@
 export type ModelPricing = { inputPerMillionUsd: number; outputPerMillionUsd: number };
 
 /**
- * !! PLACEHOLDER VALUES — DO NOT TRUST FOR REAL BILLING !!
- * Fill in real USD-per-million-token rates from https://www.anthropic.com/pricing
- * before the dashboard's monthly cost figure means anything. One entry per id
- * in brain/models.ts's AVAILABLE_MODELS.
+ * USD per million tokens, base (non-batch, non-cached, global) tier from
+ * https://claude.com/pricing as of 2026-12-10. Haiku has a second, higher
+ * tier for prompts over 100K tokens — not used here since chat requests stay
+ * well under that; revisit if a long-context use case is added later.
  */
 export const MODEL_PRICING: Record<string, ModelPricing> = {
-  "claude-haiku-5-5": { inputPerMillionUsd: 0, outputPerMillionUsd: 0 }, // TODO real price
-  "claude-sonnet-5-5": { inputPerMillionUsd: 0, outputPerMillionUsd: 0 }, // TODO real price
-  "claude-opus-5-5": { inputPerMillionUsd: 0, outputPerMillionUsd: 0 }, // TODO real price
+  "claude-haiku-5-5": { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.5 },
+  "claude-sonnet-5-5": { inputPerMillionUsd: 2, outputPerMillionUsd: 10 },
+  "claude-opus-5-5": { inputPerMillionUsd: 4, outputPerMillionUsd: 20 },
 };
 
 export type CostResult = { costCents: number; pricingKnown: boolean };

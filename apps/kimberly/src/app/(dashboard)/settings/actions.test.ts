@@ -27,29 +27,8 @@ vi.mock("@/lib/db", async () => {
     select: () => ({
       from: (table: unknown) => ({
         where: () => ({
-          limit: () =>
-            Promise.resolve(
-              table === schema.users
-                ? state.userRow
-                  ? [state.userRow]
-                  : []
-                : table === schema.ownerProfile
-                  ? state.ownerProfileRow
-                    ? [state.ownerProfileRow]
-                    : []
-                  : state.tenantRow
-                    ? [state.tenantRow]
-                    : [],
-            ),
+          limit: () => Promise.resolve(table === schema.users && state.userRow ? [state.userRow] : []),
         }),
-      }),
-    }),
-    update: (table: unknown) => ({
-      set: (values: unknown) => ({
-        where: () => {
-          state.updates.push({ table, values });
-          return Promise.resolve();
-        },
       }),
     }),
     transaction: (fn: (tx: unknown) => Promise<unknown>) => {
@@ -58,10 +37,14 @@ vi.mock("@/lib/db", async () => {
         select: () => ({
           from: (table: unknown) => ({
             where: () => ({
-              limit: () =>
-                Promise.resolve(
-                  table === schema.ownerProfile && state.ownerProfileRow ? [state.ownerProfileRow] : [],
-                ),
+              limit: () => {
+                if (table === schema.users) return Promise.resolve(state.userRow ? [state.userRow] : []);
+                if (table === schema.ownerProfile) {
+                  return Promise.resolve(state.ownerProfileRow ? [state.ownerProfileRow] : []);
+                }
+                if (table === schema.tenants) return Promise.resolve(state.tenantRow ? [state.tenantRow] : []);
+                return Promise.resolve([]);
+              },
             }),
           }),
         }),
@@ -75,6 +58,14 @@ vi.mock("@/lib/db", async () => {
             });
           },
         }),
+        update: (table: unknown) => ({
+          set: (values: unknown) => ({
+            where: () => {
+              state.updates.push({ table, values });
+              return Promise.resolve();
+            },
+          }),
+        }),
       };
       return fn(tx);
     },
@@ -83,7 +74,7 @@ vi.mock("@/lib/db", async () => {
   return { db };
 });
 
-const { renameTenantAction, updateOwnerProfileAction, updateModelAction } = await import("./actions");
+const { updateBusinessInfoAction, updateModelAction } = await import("./actions");
 
 const OWNER_ROW: Row = { id: "user-1", tenantId: "tenant-1", clerkUserId: "clerk-owner", email: "owner@x.com", role: "owner" };
 const READ_ONLY_ROW: Row = {
@@ -104,91 +95,86 @@ beforeEach(() => {
   state.inserts = [];
 });
 
-describe("renameTenantAction", () => {
-  it("owner can rename the tenant and an audit entry is written", async () => {
+describe("updateBusinessInfoAction", () => {
+  it("owner can change both fields and an audit entry is written for each", async () => {
     state.userRow = OWNER_ROW;
     state.tenantRow = TENANT_ROW;
+    state.ownerProfileRow = { tenantId: "tenant-1", content: "old content", selectedModel: null };
     authMock.mockResolvedValue({ userId: "clerk-owner", sessionClaims: { fva: [5, 0] } });
 
     const formData = new FormData();
     formData.set("name", "New Name");
-    const result = await renameTenantAction(formData);
+    formData.set("content", "Build Smart Direct sells rebar.");
+    const result = await updateBusinessInfoAction(formData);
 
     expect(result).toEqual({ ok: true });
     expect(state.updates).toHaveLength(1);
     expect(state.updates[0]?.table).toBe(tenants);
     expect(state.updates[0]?.values).toEqual({ name: "New Name" });
-    expect(state.inserts).toHaveLength(1);
-    expect(state.inserts[0]?.table).toBe(auditLog);
-    expect(state.inserts[0]?.values).toMatchObject({ action: "tenant.rename", result: "success" });
+    expect(state.inserts).toHaveLength(3);
+    expect(state.inserts[0]?.table).toBe(ownerProfile);
+    expect(state.inserts[1]?.table).toBe(auditLog);
+    expect(state.inserts[1]?.values).toMatchObject({ action: "tenant.rename", result: "success" });
+    expect(state.inserts[2]?.table).toBe(auditLog);
+    expect(state.inserts[2]?.values).toMatchObject({ action: "settings.update", target: "settings:owner_profile" });
   });
 
-  it("read_only cannot rename the tenant", async () => {
+  it("only logs the field that actually changed", async () => {
+    state.userRow = OWNER_ROW;
+    state.tenantRow = TENANT_ROW;
+    state.ownerProfileRow = { tenantId: "tenant-1", content: "same content", selectedModel: null };
+    authMock.mockResolvedValue({ userId: "clerk-owner", sessionClaims: { fva: [5, 0] } });
+
+    const formData = new FormData();
+    formData.set("name", TENANT_ROW.name as string);
+    formData.set("content", "same content");
+    const result = await updateBusinessInfoAction(formData);
+
+    expect(result).toEqual({ ok: true });
+    expect(state.updates).toHaveLength(0);
+    expect(state.inserts).toHaveLength(1);
+    expect(state.inserts[0]?.table).toBe(ownerProfile);
+  });
+
+  it("read_only cannot save business info", async () => {
     state.userRow = READ_ONLY_ROW;
     state.tenantRow = TENANT_ROW;
     authMock.mockResolvedValue({ userId: "clerk-read-only", sessionClaims: { fva: [5, 0] } });
 
     const formData = new FormData();
     formData.set("name", "Hijacked Name");
-    const result = await renameTenantAction(formData);
+    formData.set("content", "Hijacked profile");
+    const result = await updateBusinessInfoAction(formData);
 
     expect(result).toEqual({ ok: false, error: "Not permitted." });
     expect(state.updates).toHaveLength(0);
     expect(state.inserts).toHaveLength(0);
   });
 
-  it("an unauthenticated request cannot rename the tenant", async () => {
+  it("an unauthenticated request cannot save business info", async () => {
     authMock.mockResolvedValue({ userId: null, sessionClaims: null });
 
     const formData = new FormData();
     formData.set("name", "Hijacked Name");
-    const result = await renameTenantAction(formData);
+    formData.set("content", "Hijacked profile");
+    const result = await updateBusinessInfoAction(formData);
 
     expect(result).toEqual({ ok: false, error: "Not permitted." });
     expect(state.updates).toHaveLength(0);
-  });
-});
-
-describe("updateOwnerProfileAction", () => {
-  it("owner can save the profile and an audit entry is written", async () => {
-    state.userRow = OWNER_ROW;
-    authMock.mockResolvedValue({ userId: "clerk-owner", sessionClaims: { fva: [5, 0] } });
-
-    const formData = new FormData();
-    formData.set("content", "Build Smart Direct sells rebar.");
-    const result = await updateOwnerProfileAction(formData);
-
-    expect(result).toEqual({ ok: true });
-    expect(state.inserts).toHaveLength(2);
-    expect(state.inserts[0]?.table).toBe(ownerProfile);
-    expect(state.inserts[1]?.table).toBe(auditLog);
-    expect(state.inserts[1]?.values).toMatchObject({
-      action: "settings.update",
-      target: "settings:owner_profile",
-      result: "success",
-    });
-  });
-
-  it("read_only cannot save the profile", async () => {
-    state.userRow = READ_ONLY_ROW;
-    authMock.mockResolvedValue({ userId: "clerk-read-only", sessionClaims: { fva: [5, 0] } });
-
-    const formData = new FormData();
-    formData.set("content", "Hijacked profile");
-    const result = await updateOwnerProfileAction(formData);
-
-    expect(result).toEqual({ ok: false, error: "Not permitted." });
     expect(state.inserts).toHaveLength(0);
   });
 
-  it("an unauthenticated request cannot save the profile", async () => {
-    authMock.mockResolvedValue({ userId: null, sessionClaims: null });
+  it("rejects an empty tenant name", async () => {
+    state.userRow = OWNER_ROW;
+    state.tenantRow = TENANT_ROW;
+    authMock.mockResolvedValue({ userId: "clerk-owner", sessionClaims: { fva: [5, 0] } });
 
     const formData = new FormData();
-    formData.set("content", "Hijacked profile");
-    const result = await updateOwnerProfileAction(formData);
+    formData.set("name", "");
+    formData.set("content", "some content");
+    const result = await updateBusinessInfoAction(formData);
 
-    expect(result).toEqual({ ok: false, error: "Not permitted." });
+    expect(result).toEqual({ ok: false, error: "Enter a valid tenant name and profile text." });
     expect(state.inserts).toHaveLength(0);
   });
 });

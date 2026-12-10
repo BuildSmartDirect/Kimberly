@@ -34,3 +34,19 @@ export async function withTenant<T>(
     return fn(tx as unknown as Database);
   });
 }
+
+/**
+ * Runs `fn` inside a transaction with `app.current_clerk_user_id` set for the
+ * duration — only for the login bootstrap lookup, which must find a user's
+ * own row by Clerk ID before their tenant (and so `withTenant`) is known.
+ */
+export async function withClerkUserId<T>(
+  db: Database,
+  clerkUserId: string,
+  fn: (tx: Database) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.current_clerk_user_id', ${clerkUserId}, true)`);
+    return fn(tx as unknown as Database);
+  });
+}

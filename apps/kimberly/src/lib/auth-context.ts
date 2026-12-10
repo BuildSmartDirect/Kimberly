@@ -16,7 +16,9 @@ import { db } from "./db";
 
 /**
  * For server components/layouts: redirects to sign-in with no session or an
- * unprovisioned Clerk user, to /forbidden when the role isn't allowed.
+ * unprovisioned Clerk user, to /account/security when MFA isn't verified yet
+ * (redirecting back to sign-in there would loop forever for an already-signed-in
+ * user), to /forbidden when the role isn't allowed.
  * Also enforces MFA as defense-in-depth on top of Clerk's dashboard setting.
  */
 export async function getCurrentUserOrRedirect(allowed: Role[]): Promise<CurrentUser> {
@@ -26,7 +28,8 @@ export async function getCurrentUserOrRedirect(allowed: Role[]): Promise<Current
     requireVerifiedSecondFactor(sessionClaims);
     return await requireRole(db, userId, allowed);
   } catch (err) {
-    if (err instanceof UnauthenticatedError || err instanceof MfaRequiredError) redirect("/sign-in");
+    if (err instanceof UnauthenticatedError) redirect("/sign-in");
+    if (err instanceof MfaRequiredError) redirect("/account/security");
     if (err instanceof ForbiddenError) redirect("/forbidden");
     throw err;
   }

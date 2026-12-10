@@ -1,2 +1,2 @@
 export * from "./schema";
-export { getDb, withTenant, type Database } from "./client";
+export { getDb, withClerkUserId, withTenant, type Database } from "./client";

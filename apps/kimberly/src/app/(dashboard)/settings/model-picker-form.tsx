@@ -6,12 +6,10 @@ import { AVAILABLE_MODELS, DEFAULT_MODEL } from "@/brain/models";
 
 import { updateModelAction, type UpdateModelResult } from "./actions";
 
-const initialState: UpdateModelResult = { ok: true };
-
 export function ModelPickerForm({ currentModel }: { currentModel: string | null }) {
   const [state, formAction, pending] = useActionState(
-    async (_prev: UpdateModelResult, formData: FormData) => updateModelAction(formData),
-    initialState,
+    async (_prev: UpdateModelResult | null, formData: FormData) => updateModelAction(formData),
+    null,
   );
 
   return (
@@ -38,7 +36,7 @@ export function ModelPickerForm({ currentModel }: { currentModel: string | null 
       >
         {pending ? "Saving…" : "Save"}
       </button>
-      {!state.ok && <p className="text-sm text-red-600">{state.error}</p>}
+      {state && (state.ok ? <p className="text-sm text-green-600">Saved.</p> : <p className="text-sm text-red-600">{state.error}</p>)}
     </form>
   );
 }

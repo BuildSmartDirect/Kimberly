@@ -1,5 +1,5 @@
 import type { Database } from "@kimberly/db";
-import { users } from "@kimberly/db";
+import { users, withClerkUserId } from "@kimberly/db";
 import { eq } from "drizzle-orm";
 
 import { isRole, type Role } from "./roles";
@@ -19,7 +19,9 @@ export type CurrentUser = {
 export async function getCurrentUser(db: Database, clerkUserId: string | null): Promise<CurrentUser | null> {
   if (!clerkUserId) return null;
 
-  const [row] = await db.select().from(users).where(eq(users.clerkUserId, clerkUserId)).limit(1);
+  const [row] = await withClerkUserId(db, clerkUserId, (tx) =>
+    tx.select().from(users).where(eq(users.clerkUserId, clerkUserId)).limit(1),
+  );
   if (!row || !isRole(row.role)) return null;
 
   return {

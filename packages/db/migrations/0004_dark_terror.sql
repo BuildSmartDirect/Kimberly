@@ -1,0 +1,1 @@
+CREATE POLICY "users_self_lookup_by_clerk_id" ON "users" AS PERMISSIVE FOR SELECT TO public USING ("users"."clerk_user_id" = current_setting('app.current_clerk_user_id', true));
