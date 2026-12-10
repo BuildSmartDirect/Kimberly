@@ -10,7 +10,15 @@ import {
   text,
   timestamp,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
+
+/**
+ * voyage-4's default output dimension (it also supports 256/512/2048 via an
+ * explicit output_dimension request param — we always omit that param and
+ * take the default, so every embedding written here is this length).
+ */
+export const EMBEDDING_DIMENSIONS = 1024;
 
 /**
  * Every tenant-scoped table filters rows using this Postgres session variable,
@@ -178,5 +186,95 @@ export const ownerProfile = pgTable(
       for: "all",
       using: sql`${table.tenantId} = ${currentTenantId}`,
     }),
+  ],
+).enableRLS();
+
+export const memories = pgTable(
+  "memories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    kind: text("kind").notNull(),
+    content: text("content").notNull(),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    // Set when a memory was captured from a specific chat turn (e.g. "remember ...").
+    // Null for memories added directly on the Memory page.
+    sourceMessageId: uuid("source_message_id").references(() => messages.id),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("memories_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    check("memories_kind_check", sql`${table.kind} in ('fact', 'rule', 'decision', 'preference')`),
+    index("memories_tenant_id_idx").on(table.tenantId),
+    index("memories_embedding_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
+  ],
+).enableRLS();
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    fileName: text("file_name").notNull(),
+    fileType: text("file_type").notNull(),
+    fileSizeBytes: integer("file_size_bytes").notNull(),
+    // Path within the Supabase Storage "documents" bucket, e.g. "{tenantId}/{documentId}/{fileName}".
+    storagePath: text("storage_path").notNull(),
+    status: text("status").notNull().default("pending"),
+    errorMessage: text("error_message"),
+    uploadedByUserId: uuid("uploaded_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("documents_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    check("documents_file_type_check", sql`${table.fileType} in ('pdf', 'docx', 'txt', 'md')`),
+    check(
+      "documents_status_check",
+      sql`${table.status} in ('pending', 'processing', 'ready', 'failed')`,
+    ),
+    index("documents_tenant_id_idx").on(table.tenantId),
+  ],
+).enableRLS();
+
+export const documentChunks = pgTable(
+  "document_chunks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    // Denormalized, same pattern as messages.tenantId, so the RLS policy
+    // below doesn't need a join back through documents.
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    chunkIndex: integer("chunk_index").notNull(),
+    content: text("content").notNull(),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("document_chunks_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    index("document_chunks_document_id_idx").on(table.documentId),
+    index("document_chunks_embedding_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
   ],
 ).enableRLS();

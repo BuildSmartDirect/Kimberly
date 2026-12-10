@@ -11,6 +11,9 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getRecentConversationsSummary } from "@/brain/conversation-summary";
+import { getRelevantDocumentChunks } from "@/brain/document-retrieval";
+import { createMemory, extractRememberDirective } from "@/brain/memories";
+import { getRelevantMemories } from "@/brain/memory-retrieval";
 import { resolveModel } from "@/brain/models";
 import { streamKimberlyReply, toUIMessage } from "@/brain/chat";
 import { assembleSystemPrompt } from "@/brain/system-prompt";
@@ -76,14 +79,36 @@ export async function POST(request: Request): Promise<Response> {
   );
 
   // Persisted up front, so the user's message survives even if the model call fails.
-  await withTenant(db, actor.tenantId, (tx) =>
-    tx.insert(messages).values({
-      conversationId: conversation.id,
-      tenantId: actor.tenantId,
-      role: "user",
-      content: extractText(parsed.data.message),
-    }),
+  const messageText = extractText(parsed.data.message);
+  const [userMessage] = await withTenant(db, actor.tenantId, (tx) =>
+    tx
+      .insert(messages)
+      .values({
+        conversationId: conversation.id,
+        tenantId: actor.tenantId,
+        role: "user",
+        content: messageText,
+      })
+      .returning({ id: messages.id }),
   );
+
+  // Deterministic capture, not model-dependent: the owner's own words are saved
+  // directly, no proposal/approval step. Owner/admin only — a lower-privilege
+  // chat participant typing "remember ..." just gets an ordinary reply, since
+  // Memory page management is owner/admin-only (see memory/actions.ts) and this
+  // shortcut shouldn't let them write to Kimberly's long-term knowledge either.
+  if (["owner", "admin"].includes(actor.role)) {
+    const rememberContent = extractRememberDirective(messageText);
+    if (rememberContent && userMessage) {
+      await createMemory(db, {
+        tenantId: actor.tenantId,
+        kind: "rule",
+        content: rememberContent,
+        sourceMessageId: userMessage.id,
+        createdByUserId: actor.id,
+      });
+    }
+  }
 
   const [profile] = await withTenant(db, actor.tenantId, (tx) =>
     tx.select().from(ownerProfile).where(eq(ownerProfile.tenantId, actor.tenantId)).limit(1),
@@ -96,9 +121,13 @@ export async function POST(request: Request): Promise<Response> {
     actor.id,
     conversation.id,
   );
+  const relevantMemories = await getRelevantMemories(db, actor.tenantId, messageText);
+  const relevantDocumentChunks = await getRelevantDocumentChunks(db, actor.tenantId, messageText);
   const instructions = assembleSystemPrompt({
     ownerProfile: profile?.content ?? null,
     recentConversationsSummary,
+    relevantMemories,
+    relevantDocumentChunks,
   });
 
   return streamKimberlyReply({

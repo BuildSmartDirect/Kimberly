@@ -3,10 +3,26 @@ import "server-only";
 import { anthropic } from "@ai-sdk/anthropic";
 import type { Database } from "@kimberly/db";
 import { conversations, messages, withTenant } from "@kimberly/db";
-import { convertToModelMessages, streamText, type UIMessage } from "ai";
+import { convertToModelMessages, streamText, tool, type UIMessage } from "ai";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 
 import { calculateCostCents } from "./pricing";
+
+/**
+ * No `execute` on purpose: this surfaces as a pending tool call the chat UI
+ * renders as an Accept/Reject card (chat-client.tsx). Accepting calls
+ * acceptProposedMemoryAction directly — the model never needs the outcome,
+ * so the tool loop doesn't continue after this call either way.
+ */
+const proposeMemoryTool = tool({
+  description:
+    "Suggest a fact, rule, decision, or preference worth remembering long-term. The owner sees this as a suggestion and must accept it before it's saved — never assume it was saved.",
+  inputSchema: z.object({
+    kind: z.enum(["fact", "rule", "decision", "preference"]),
+    content: z.string().min(1).max(20_000),
+  }),
+});
 
 export function toUIMessage(row: { id: string; role: string; content: string }): UIMessage {
   return {
@@ -34,6 +50,7 @@ export async function streamKimberlyReply(input: StreamKimberlyReplyInput): Prom
     model: anthropic(input.model),
     instructions: input.instructions,
     messages: await convertToModelMessages(input.uiMessages),
+    tools: { propose_memory: proposeMemoryTool },
     onEnd: async ({ usage, text }) => {
       const { costCents } = calculateCostCents(input.model, usage.inputTokens ?? 0, usage.outputTokens ?? 0);
 

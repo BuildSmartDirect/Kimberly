@@ -16,10 +16,12 @@ export const envSchema = z.object({
   // migration/seed scripts, never by the running app, so it's not validated here)
   DATABASE_URL: z.string().min(1),
 
-  // Phase 1 — Supabase API keys, not needed until Phase 3's Storage; kept optional for now
-  NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
+  // Phase 1 — Supabase API keys. NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY stays optional —
+  // nothing client-side talks to Supabase directly yet. The other two are required as
+  // of Phase 3's Storage-backed document uploads (server-side only).
+  NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
-  SUPABASE_SECRET_KEY: z.string().optional(),
+  SUPABASE_SECRET_KEY: z.string().min(1),
 
   // Phase 2 — Anthropic (Vercel AI SDK)
   ANTHROPIC_API_KEY: z.string().min(1),
@@ -28,6 +30,9 @@ export const envSchema = z.object({
   // precedence — this is optional because the hardcoded default always wins
   // if neither is set.
   AI_MODEL: z.string().optional(),
+
+  // Phase 3 — Voyage AI embeddings (memories + document chunks)
+  VOYAGE_API_KEY: z.string().min(1),
 });
 
 export type Env = z.infer<typeof envSchema>;
