@@ -1,0 +1,6 @@
+ALTER POLICY "audit_log_isolation" ON "audit_log" TO public USING ("audit_log"."tenant_id" = nullif(current_setting('app.current_tenant_id', true), '')::uuid);--> statement-breakpoint
+ALTER POLICY "conversations_isolation" ON "conversations" TO public USING ("conversations"."tenant_id" = nullif(current_setting('app.current_tenant_id', true), '')::uuid);--> statement-breakpoint
+ALTER POLICY "messages_isolation" ON "messages" TO public USING ("messages"."tenant_id" = nullif(current_setting('app.current_tenant_id', true), '')::uuid);--> statement-breakpoint
+ALTER POLICY "owner_profile_isolation" ON "owner_profile" TO public USING ("owner_profile"."tenant_id" = nullif(current_setting('app.current_tenant_id', true), '')::uuid);--> statement-breakpoint
+ALTER POLICY "tenants_isolation" ON "tenants" TO public USING ("tenants"."id" = nullif(current_setting('app.current_tenant_id', true), '')::uuid);--> statement-breakpoint
+ALTER POLICY "users_isolation" ON "users" TO public USING ("users"."tenant_id" = nullif(current_setting('app.current_tenant_id', true), '')::uuid);

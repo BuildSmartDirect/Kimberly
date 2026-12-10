@@ -16,3 +16,4 @@ blob-report/
 next-env.d.ts
 *.tsbuildinfo
 .turbo/
+.claude/

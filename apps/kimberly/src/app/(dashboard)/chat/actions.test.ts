@@ -31,6 +31,13 @@ vi.mock("@/lib/db", async () => {
     transaction: (fn: (tx: unknown) => Promise<unknown>) => {
       const tx = {
         execute: () => Promise.resolve(),
+        select: () => ({
+          from: (table: unknown) => ({
+            where: () => ({
+              limit: () => Promise.resolve(table === schema.users && state.userRow ? [state.userRow] : []),
+            }),
+          }),
+        }),
         insert: () => ({
           values: (values: Row) => ({
             returning: () => {

@@ -12,9 +12,10 @@ type UserRow = {
   role: string;
 };
 
-/** Minimal stand-in for the `db.select().from(users).where().limit(1)` chain. */
+/** Minimal stand-in for `withClerkUserId`'s `tx.select().from(users).where().limit(1)` chain. */
 function fakeDb(rows: UserRow[]): Database {
-  return {
+  const tx = {
+    execute: () => Promise.resolve(),
     select: () => ({
       from: () => ({
         where: () => ({
@@ -22,6 +23,9 @@ function fakeDb(rows: UserRow[]): Database {
         }),
       }),
     }),
+  };
+  return {
+    transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(tx),
   } as unknown as Database;
 }
 

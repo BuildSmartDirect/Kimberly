@@ -17,19 +17,21 @@ import { z } from "zod";
 import { AVAILABLE_MODELS } from "@/brain/models";
 import { db } from "@/lib/db";
 
-const renameTenantInput = z.object({
+const updateBusinessInfoInput = z.object({
   name: z.string().trim().min(1).max(200),
+  content: z.string().max(20_000),
 });
 
-export type RenameTenantResult = { ok: true } | { ok: false; error: string };
+export type UpdateBusinessInfoResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Settings pages are not stateless placeholders in Phase 1 — renaming the
- * tenant is the one real owner/admin action that exists this phase, so it's
- * what proves writeAudit() actually runs for a "settings change", per the
- * phase's own test requirement.
+ * One form, one save: the tenant name and the owner's free-text profile are
+ * both "business info" from the owner's point of view, so they share a
+ * submit even though they're two different tables underneath. Each still
+ * gets its own audit entry, and only for the fields that actually changed —
+ * saving unrelated profile edits shouldn't also log a no-op "tenant.rename".
  */
-export async function renameTenantAction(formData: FormData): Promise<RenameTenantResult> {
+export async function updateBusinessInfoAction(formData: FormData): Promise<UpdateBusinessInfoResult> {
   const { userId, sessionClaims } = await auth();
 
   // Only auth failures are reported as "Not permitted" — an unexpected error
@@ -46,74 +48,60 @@ export async function renameTenantAction(formData: FormData): Promise<RenameTena
     throw err;
   }
 
-  const parsed = renameTenantInput.safeParse({ name: formData.get("name") });
-  if (!parsed.success) {
-    return { ok: false, error: "Enter a valid name." };
-  }
-
-  const [before] = await db.select().from(tenants).where(eq(tenants.id, actor.tenantId)).limit(1);
-  const previousName = before?.name ?? null;
-
-  await db.update(tenants).set({ name: parsed.data.name }).where(eq(tenants.id, actor.tenantId));
-
-  await writeAudit(db, {
-    tenantId: actor.tenantId,
-    actorUserId: actor.id,
-    action: "tenant.rename",
-    target: `tenant:${actor.tenantId}`,
-    inputsSummary: { from: previousName, to: parsed.data.name },
-    result: "success",
+  const parsed = updateBusinessInfoInput.safeParse({
+    name: formData.get("name"),
+    content: formData.get("content"),
   });
-
-  revalidatePath("/settings");
-  return { ok: true };
-}
-
-const updateOwnerProfileInput = z.object({
-  content: z.string().max(20_000),
-});
-
-export type UpdateOwnerProfileResult = { ok: true } | { ok: false; error: string };
-
-export async function updateOwnerProfileAction(formData: FormData): Promise<UpdateOwnerProfileResult> {
-  const { userId, sessionClaims } = await auth();
-
-  let actor;
-  try {
-    requireVerifiedSecondFactor(sessionClaims);
-    actor = await requireRole(db, userId, ["owner", "admin"]);
-  } catch (err) {
-    if (err instanceof UnauthenticatedError || err instanceof ForbiddenError || err instanceof MfaRequiredError) {
-      return { ok: false, error: "Not permitted." };
-    }
-    throw err;
-  }
-
-  const parsed = updateOwnerProfileInput.safeParse({ content: formData.get("content") });
   if (!parsed.success) {
-    return { ok: false, error: "Profile text is too long." };
+    return { ok: false, error: "Enter a valid tenant name and profile text." };
   }
 
-  await withTenant(db, actor.tenantId, (tx) =>
-    tx
+  const { previousName, previousContent } = await withTenant(db, actor.tenantId, async (tx) => {
+    const [tenantRow] = await tx.select().from(tenants).where(eq(tenants.id, actor.tenantId)).limit(1);
+    const [profileRow] = await tx
+      .select()
+      .from(ownerProfile)
+      .where(eq(ownerProfile.tenantId, actor.tenantId))
+      .limit(1);
+
+    if (tenantRow?.name !== parsed.data.name) {
+      await tx.update(tenants).set({ name: parsed.data.name }).where(eq(tenants.id, actor.tenantId));
+    }
+
+    await tx
       .insert(ownerProfile)
       .values({ tenantId: actor.tenantId, content: parsed.data.content, updatedByUserId: actor.id })
       .onConflictDoUpdate({
         target: ownerProfile.tenantId,
         set: { content: parsed.data.content, updatedByUserId: actor.id, updatedAt: new Date() },
-      }),
-  );
+      });
 
-  // Never log the profile text itself, only its length — it may contain
-  // sensitive business details.
-  await writeAudit(db, {
-    tenantId: actor.tenantId,
-    actorUserId: actor.id,
-    action: "settings.update",
-    target: "settings:owner_profile",
-    inputsSummary: { contentLength: parsed.data.content.length },
-    result: "success",
+    return { previousName: tenantRow?.name ?? null, previousContent: profileRow?.content ?? "" };
   });
+
+  if (previousName !== parsed.data.name) {
+    await writeAudit(db, {
+      tenantId: actor.tenantId,
+      actorUserId: actor.id,
+      action: "tenant.rename",
+      target: `tenant:${actor.tenantId}`,
+      inputsSummary: { from: previousName, to: parsed.data.name },
+      result: "success",
+    });
+  }
+
+  if (previousContent !== parsed.data.content) {
+    // Never log the profile text itself, only its length — it may contain
+    // sensitive business details.
+    await writeAudit(db, {
+      tenantId: actor.tenantId,
+      actorUserId: actor.id,
+      action: "settings.update",
+      target: "settings:owner_profile",
+      inputsSummary: { contentLength: parsed.data.content.length },
+      result: "success",
+    });
+  }
 
   revalidatePath("/settings");
   return { ok: true };
