@@ -29,7 +29,7 @@ CREATE TABLE "agents" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "agents_agent_id_unique" UNIQUE("agent_id"),
-	CONSTRAINT "agents_status_check" CHECK ("agents"."status" in ('registered', 'online', 'down', 'paused'))
+	CONSTRAINT "agents_status_check" CHECK ("agents"."status" in ('registered', 'online', 'down', 'paused', 'killed'))
 );
 --> statement-breakpoint
 CREATE TABLE "events" (

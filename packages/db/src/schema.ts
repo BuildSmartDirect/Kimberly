@@ -300,7 +300,10 @@ export const agents = pgTable("agents", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  check("agents_status_check", sql`${table.status} in ('registered', 'online', 'down', 'paused')`),
+  check(
+    "agents_status_check",
+    sql`${table.status} in ('registered', 'online', 'down', 'paused', 'killed')`,
+  ),
 ]);
 
 export const agentCredentials = pgTable("agent_credentials", {

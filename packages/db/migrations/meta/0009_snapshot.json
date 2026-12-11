@@ -1,5 +1,5 @@
 {
-  "id": "39c01e8a-6795-4465-bb5c-d27d38068518",
+  "id": "3d3f5842-65ad-4eec-aeae-12c1d494060f",
   "prevId": "a54a623c-a719-4887-b086-bf4f6ee980ce",
   "version": "7",
   "dialect": "postgresql",
@@ -251,7 +251,7 @@
       "checkConstraints": {
         "agents_status_check": {
           "name": "agents_status_check",
-          "value": "\"agents\".\"status\" in ('registered', 'online', 'down', 'paused')"
+          "value": "\"agents\".\"status\" in ('registered', 'online', 'down', 'paused', 'killed')"
         }
       },
       "isRLSEnabled": false
