@@ -97,6 +97,12 @@ export async function listAgents(db: Database): Promise<RegisteredAgent[]> {
   return rows.map(toRegisteredAgent);
 }
 
+/** For the agent detail page — never exposes the secret, unlike loadAgentWithSecret(). */
+export async function getAgent(db: Database, agentId: string): Promise<RegisteredAgent | null> {
+  const [row] = await db.select().from(agents).where(eq(agents.agentId, agentId)).limit(1);
+  return row ? toRegisteredAgent(row) : null;
+}
+
 /** Exported for the /api/events route, which needs the same agent+secret lookup to verify inbound event signatures. */
 export async function loadAgentWithSecret(db: Database, agentId: string) {
   const [row] = await db

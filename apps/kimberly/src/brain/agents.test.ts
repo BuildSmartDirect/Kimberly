@@ -100,6 +100,7 @@ const MANIFEST = {
 const {
   registerAgent,
   listAgents,
+  getAgent,
   getAgentAccessToken,
   callAgentReadTool,
   callAgentManagementTool,
@@ -181,6 +182,40 @@ describe("listAgents", () => {
         createdAt: new Date("2026-01-01T00:00:00Z"),
       },
     ]);
+  });
+});
+
+describe("getAgent", () => {
+  it("returns the agent mapped to a RegisteredAgent", async () => {
+    const { db } = makeFakeDb({
+      agentRows: [
+        {
+          id: "agent-1",
+          agentId: "jaden",
+          name: "Jaden",
+          mcpUrl: "https://jaden.example.test/mcp",
+          status: "online",
+          monthlyCostCapCents: null,
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+        },
+      ],
+    });
+    const result = await getAgent(db, "jaden");
+    expect(result).toEqual({
+      id: "agent-1",
+      agentId: "jaden",
+      name: "Jaden",
+      mcpUrl: "https://jaden.example.test/mcp",
+      status: "online",
+      monthlyCostCapCents: null,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    });
+  });
+
+  it("returns null for an unknown agent", async () => {
+    const { db } = makeFakeDb({ agentRows: [] });
+    const result = await getAgent(db, "nope");
+    expect(result).toBeNull();
   });
 });
 
