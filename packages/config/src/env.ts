@@ -33,6 +33,15 @@ export const envSchema = z.object({
 
   // Phase 3 — Voyage AI embeddings (memories + document chunks)
   VOYAGE_API_KEY: z.string().min(1),
+
+  // Phase 4 — agent registry. AGENT_CREDENTIAL_ENCRYPTION_KEY encrypts each
+  // agent's shared secret at rest (AES-256-GCM); it must be exactly 32 raw
+  // bytes, hex-encoded (64 hex characters). Inngest's own keys are optional
+  // in development (its local dev server works without them) but required
+  // in production, same pattern as SENTRY_DSN below.
+  AGENT_CREDENTIAL_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, "must be 64 hex characters (32 bytes)"),
+  INNGEST_EVENT_KEY: z.string().min(1).optional(),
+  INNGEST_SIGNING_KEY: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -49,6 +58,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
   if (parsed.data.NODE_ENV === "production" && !parsed.data.SENTRY_DSN) {
     throw new Error("SENTRY_DSN is required when NODE_ENV=production");
+  }
+
+  if (parsed.data.NODE_ENV === "production" && !parsed.data.INNGEST_EVENT_KEY) {
+    throw new Error("INNGEST_EVENT_KEY is required when NODE_ENV=production");
+  }
+
+  if (parsed.data.NODE_ENV === "production" && !parsed.data.INNGEST_SIGNING_KEY) {
+    throw new Error("INNGEST_SIGNING_KEY is required when NODE_ENV=production");
   }
 
   return parsed.data;

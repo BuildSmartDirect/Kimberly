@@ -64,6 +64,20 @@
       "when": 1796936500000,
       "tag": "0008_grant_extensions_schema_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797006243874,
+      "tag": "0009_violet_puma",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797006300000,
+      "tag": "0010_agent-registry-grants",
+      "breakpoints": true
     }
   ]
 }

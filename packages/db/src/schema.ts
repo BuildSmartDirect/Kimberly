@@ -278,3 +278,96 @@ export const documentChunks = pgTable(
     index("document_chunks_embedding_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
   ],
 ).enableRLS();
+
+// Phase 4 — agent registry. Unlike every table above, agents/agentCredentials/
+// agentHealthChecks are Kimberly's own operational config (which agents exist,
+// their credentials, their health history), not client data, so they carry no
+// tenantId and have no RLS policy — same as `roles`. `events` is the one
+// exception: an event describes work an agent did for a specific client, so
+// it stays tenant-scoped and RLS-isolated like every other client-data table.
+export const agents = pgTable("agents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  // The agent's own manifest id (e.g. "jaden"), distinct from our internal uuid.
+  agentId: text("agent_id").notNull().unique(),
+  name: text("name").notNull(),
+  mcpUrl: text("mcp_url").notNull(),
+  manifest: jsonb("manifest").notNull(),
+  status: text("status").notNull().default("registered"),
+  monthlyCostCapCents: integer("monthly_cost_cap_cents"),
+  // Forward-compatible with later phases' progressive tier rollout; nothing
+  // reads this beyond the ['read'] default yet (act/approve stay off in this phase).
+  enabledTiers: text("enabled_tiers").array().notNull().default(["read"]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("agents_status_check", sql`${table.status} in ('registered', 'online', 'down', 'paused')`),
+]);
+
+export const agentCredentials = pgTable("agent_credentials", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agentId: uuid("agent_id")
+    .notNull()
+    .unique()
+    .references(() => agents.id),
+  // Opaque identifier, not secret — safe to display/log.
+  clientId: text("client_id").notNull().unique(),
+  // AES-256-GCM ciphertext of the one shared secret used both to mint this
+  // agent's access tokens and to verify its inbound event signatures. Must be
+  // reversible (not a one-way hash): both uses are symmetric-key operations
+  // that need the raw secret, not just something to compare a hash against.
+  encryptedSecret: text("encrypted_secret").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    // The envelope's own event_id; the unique constraint is the dedup mechanism
+    // (insert with `on conflict (event_id) do nothing`).
+    eventId: text("event_id").notNull().unique(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id),
+    type: text("type").notNull(),
+    severity: text("severity").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    summary: text("summary").notNull(),
+    data: jsonb("data").notNull().default({}),
+    // Converted from the envelope's cost_usd (dollars) at ingestion, per
+    // CLAUDE.md's money-as-integer-cents rule.
+    costCents: integer("cost_cents"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("events_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+    check(
+      "events_severity_check",
+      sql`${table.severity} in ('info', 'warning', 'error', 'critical')`,
+    ),
+    index("events_tenant_id_idx").on(table.tenantId),
+    index("events_agent_id_created_at_idx").on(table.agentId, table.createdAt),
+  ],
+).enableRLS();
+
+export const agentHealthChecks = pgTable(
+  "agent_health_checks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+    ok: boolean("ok").notNull(),
+    // The health result's own status (ok/degraded/down); null if the call itself failed.
+    status: text("status"),
+    errorMessage: text("error_message"),
+  },
+  (table) => [index("agent_health_checks_agent_id_checked_at_idx").on(table.agentId, table.checkedAt)],
+);

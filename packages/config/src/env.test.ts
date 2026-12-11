@@ -10,6 +10,7 @@ const REQUIRED = {
   NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
   SUPABASE_SECRET_KEY: "sb_secret_test",
   VOYAGE_API_KEY: "pa-test",
+  AGENT_CREDENTIAL_ENCRYPTION_KEY: "a".repeat(64),
 };
 
 describe("loadEnv", () => {
@@ -78,5 +79,34 @@ describe("loadEnv", () => {
   it("allows NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to be unset", () => {
     const result = loadEnv(REQUIRED);
     expect(result.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY).toBeUndefined();
+  });
+
+  it("rejects a missing AGENT_CREDENTIAL_ENCRYPTION_KEY", () => {
+    const { AGENT_CREDENTIAL_ENCRYPTION_KEY: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/AGENT_CREDENTIAL_ENCRYPTION_KEY/);
+  });
+
+  it("rejects an AGENT_CREDENTIAL_ENCRYPTION_KEY that isn't 64 hex characters", () => {
+    expect(() => loadEnv({ ...REQUIRED, AGENT_CREDENTIAL_ENCRYPTION_KEY: "too-short" })).toThrow(
+      /AGENT_CREDENTIAL_ENCRYPTION_KEY/,
+    );
+  });
+
+  it("allows Inngest keys to be unset in development", () => {
+    const result = loadEnv(REQUIRED);
+    expect(result.INNGEST_EVENT_KEY).toBeUndefined();
+    expect(result.INNGEST_SIGNING_KEY).toBeUndefined();
+  });
+
+  it("requires INNGEST_EVENT_KEY in production", () => {
+    expect(() =>
+      loadEnv({ ...REQUIRED, NODE_ENV: "production", SENTRY_DSN: "https://example.ingest.sentry.io/123", INNGEST_SIGNING_KEY: "signkey" }),
+    ).toThrow(/INNGEST_EVENT_KEY is required/);
+  });
+
+  it("requires INNGEST_SIGNING_KEY in production", () => {
+    expect(() =>
+      loadEnv({ ...REQUIRED, NODE_ENV: "production", SENTRY_DSN: "https://example.ingest.sentry.io/123", INNGEST_EVENT_KEY: "eventkey" }),
+    ).toThrow(/INNGEST_SIGNING_KEY is required/);
   });
 });
