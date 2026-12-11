@@ -97,7 +97,8 @@ export async function listAgents(db: Database): Promise<RegisteredAgent[]> {
   return rows.map(toRegisteredAgent);
 }
 
-async function loadAgentWithSecret(db: Database, agentId: string) {
+/** Exported for the /api/events route, which needs the same agent+secret lookup to verify inbound event signatures. */
+export async function loadAgentWithSecret(db: Database, agentId: string) {
   const [row] = await db
     .select({
       id: agents.id,
