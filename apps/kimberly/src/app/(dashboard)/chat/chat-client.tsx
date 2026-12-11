@@ -4,11 +4,64 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { useState } from "react";
 
+import { acceptProposedMemoryAction } from "../memory/actions";
+
 function textOf(message: UIMessage): string {
   return message.parts
     .filter((part) => part.type === "text")
     .map((part) => part.text)
     .join("");
+}
+
+type ProposedMemoryPart = {
+  toolCallId: string;
+  input?: { kind: string; content: string };
+};
+
+function isProposedMemoryPart(part: UIMessage["parts"][number]): boolean {
+  return part.type === "tool-propose_memory";
+}
+
+function ProposedMemoryCard({ part }: { part: ProposedMemoryPart }) {
+  const [status, setStatus] = useState<"pending" | "accepted" | "rejected" | "error">("pending");
+
+  if (!part.input || status === "rejected") return null;
+
+  if (status === "accepted") {
+    return <p className="text-sm text-green-600">Saved to Memory.</p>;
+  }
+
+  return (
+    <div className="max-w-prose rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+      <p className="text-slate-700">
+        Kimberly suggests remembering this <span className="font-medium">{part.input.kind}</span>:
+      </p>
+      <p className="mt-1 italic text-slate-900">&ldquo;{part.input.content}&rdquo;</p>
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={async () => {
+            const result = await acceptProposedMemoryAction({
+              kind: part.input!.kind,
+              content: part.input!.content,
+            });
+            setStatus(result.ok ? "accepted" : "error");
+          }}
+          className="rounded bg-slate-900 px-3 py-1 text-xs text-white"
+        >
+          Accept
+        </button>
+        <button
+          type="button"
+          onClick={() => setStatus("rejected")}
+          className="rounded border border-slate-300 px-3 py-1 text-xs text-slate-700"
+        >
+          Reject
+        </button>
+      </div>
+      {status === "error" && <p className="mt-1 text-xs text-red-600">Couldn&apos;t save that — try again.</p>}
+    </div>
+  );
 }
 
 export function ChatClient({
@@ -48,6 +101,14 @@ export function ChatClient({
             >
               {textOf(message)}
             </span>
+            {message.parts.filter(isProposedMemoryPart).map((part) => {
+              const toolPart = part as unknown as ProposedMemoryPart;
+              return (
+                <div key={toolPart.toolCallId} className="mt-2">
+                  <ProposedMemoryCard part={toolPart} />
+                </div>
+              );
+            })}
           </div>
         ))}
         {isStreaming && <p className="text-sm text-slate-400">Kimberly is thinking…</p>}

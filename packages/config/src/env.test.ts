@@ -7,6 +7,9 @@ const REQUIRED = {
   CLERK_WEBHOOK_SECRET: "whsec_x",
   DATABASE_URL: "postgresql://user:pass@localhost:5432/postgres",
   ANTHROPIC_API_KEY: "sk-ant-test",
+  NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+  SUPABASE_SECRET_KEY: "sb_secret_test",
+  VOYAGE_API_KEY: "pa-test",
 };
 
 describe("loadEnv", () => {
@@ -55,5 +58,25 @@ describe("loadEnv", () => {
   it("allows AI_MODEL to be unset", () => {
     const result = loadEnv(REQUIRED);
     expect(result.AI_MODEL).toBeUndefined();
+  });
+
+  it("rejects a missing NEXT_PUBLIC_SUPABASE_URL", () => {
+    const { NEXT_PUBLIC_SUPABASE_URL: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/NEXT_PUBLIC_SUPABASE_URL/);
+  });
+
+  it("rejects a missing SUPABASE_SECRET_KEY", () => {
+    const { SUPABASE_SECRET_KEY: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/SUPABASE_SECRET_KEY/);
+  });
+
+  it("rejects a missing VOYAGE_API_KEY", () => {
+    const { VOYAGE_API_KEY: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/VOYAGE_API_KEY/);
+  });
+
+  it("allows NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to be unset", () => {
+    const result = loadEnv(REQUIRED);
+    expect(result.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY).toBeUndefined();
   });
 });

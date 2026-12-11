@@ -17,7 +17,8 @@
         "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
         "SUPABASE_SECRET_KEY",
         "ANTHROPIC_API_KEY",
-        "AI_MODEL"
+        "AI_MODEL",
+        "VOYAGE_API_KEY"
       ]
     },
     "dev": {
@@ -50,7 +51,8 @@
         "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
         "SUPABASE_SECRET_KEY",
         "ANTHROPIC_API_KEY",
-        "AI_MODEL"
+        "AI_MODEL",
+        "VOYAGE_API_KEY"
       ]
     },
     "db:generate": {

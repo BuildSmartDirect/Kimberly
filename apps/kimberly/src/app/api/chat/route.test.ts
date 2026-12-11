@@ -14,6 +14,15 @@ const state = vi.hoisted(() => ({
 const { authMock } = vi.hoisted(() => ({ authMock: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: authMock }));
 
+const { createMemoryMock, extractRememberDirectiveMock } = vi.hoisted(() => ({
+  createMemoryMock: vi.fn(() => Promise.resolve({ id: "memory-1" })),
+  extractRememberDirectiveMock: vi.fn(() => null as string | null),
+}));
+vi.mock("@/brain/memories", () => ({
+  createMemory: createMemoryMock,
+  extractRememberDirective: extractRememberDirectiveMock,
+}));
+
 vi.mock("@/lib/env", () => ({ env: { AI_MODEL: undefined } }));
 
 vi.mock("@/lib/rate-limit", () => ({
@@ -22,6 +31,14 @@ vi.mock("@/lib/rate-limit", () => ({
 
 vi.mock("@/brain/conversation-summary", () => ({
   getRecentConversationsSummary: () => Promise.resolve(null),
+}));
+
+vi.mock("@/brain/memory-retrieval", () => ({
+  getRelevantMemories: () => Promise.resolve(null),
+}));
+
+vi.mock("@/brain/document-retrieval", () => ({
+  getRelevantDocumentChunks: () => Promise.resolve([]),
 }));
 
 const { streamKimberlyReplyMock } = vi.hoisted(() => ({
@@ -60,7 +77,9 @@ vi.mock("@/lib/db", async () => {
     insert: (table: unknown) => ({
       values: (values: unknown) => {
         if (table === schema.messages) state.insertedMessages.push(values as Row);
-        return Promise.resolve();
+        return {
+          returning: () => Promise.resolve(table === schema.messages ? [{ id: "message-1" }] : []),
+        };
       },
     }),
   };
@@ -102,6 +121,9 @@ const VALID_BODY = {
 beforeEach(() => {
   authMock.mockReset();
   streamKimberlyReplyMock.mockClear();
+  createMemoryMock.mockClear();
+  extractRememberDirectiveMock.mockReset();
+  extractRememberDirectiveMock.mockReturnValue(null);
   state.conversationRow = undefined;
   state.historyRows = [];
   state.ownerProfileRow = undefined;
@@ -173,5 +195,43 @@ describe("POST /api/chat", () => {
 
     expect(state.insertedMessages).toHaveLength(1);
     expect(state.insertedMessages[0]).toMatchObject({ role: "user", content: "Hi Kimberly" });
+  });
+
+  it("captures a 'remember ...' message from an owner as a memory", async () => {
+    state.userRow = OWNER_ROW;
+    state.conversationRow = CONVERSATION_ROW;
+    extractRememberDirectiveMock.mockReturnValue("always add 5% waste on rebar quotes");
+    authMock.mockResolvedValue({ userId: "clerk-owner", sessionClaims: { fva: [5, 0] } });
+
+    const body = {
+      ...VALID_BODY,
+      message: { id: "m1", role: "user", parts: [{ type: "text", text: "remember: always add 5% waste on rebar quotes" }] },
+    };
+    await POST(chatRequest(body));
+
+    expect(createMemoryMock).toHaveBeenCalledWith(expect.anything(), {
+      tenantId: "tenant-1",
+      kind: "rule",
+      content: "always add 5% waste on rebar quotes",
+      sourceMessageId: "message-1",
+      createdByUserId: "user-1",
+    });
+    expect(streamKimberlyReplyMock).toHaveBeenCalledOnce();
+  });
+
+  it.each(["staff", "read_only"])("does not capture a 'remember ...' message from a %s", async (role) => {
+    state.userRow = { ...OWNER_ROW, role };
+    state.conversationRow = CONVERSATION_ROW;
+    extractRememberDirectiveMock.mockReturnValue("something a lower-privilege user tried to save");
+    authMock.mockResolvedValue({ userId: "clerk-owner", sessionClaims: { fva: [5, 0] } });
+
+    const body = {
+      ...VALID_BODY,
+      message: { id: "m1", role: "user", parts: [{ type: "text", text: "remember: something" }] },
+    };
+    await POST(chatRequest(body));
+
+    expect(createMemoryMock).not.toHaveBeenCalled();
+    expect(extractRememberDirectiveMock).not.toHaveBeenCalled();
   });
 });
