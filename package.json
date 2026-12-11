@@ -16,7 +16,7 @@
     "db:migrate": "turbo run db:migrate"
   },
   "devDependencies": {
-    "turbo": "^2.3.0",
-    "typescript": "^5.7.0"
+    "turbo": "^2.11.14",
+    "typescript": "^7.0.2"
   }
 }
