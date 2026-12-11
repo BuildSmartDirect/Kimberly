@@ -11,6 +11,7 @@ export type SystemPromptInput = {
   recentConversationsSummary: string | null;
   relevantMemories: string | null;
   relevantDocumentChunks: RelevantDocumentChunk[];
+  agentStatusSummary: string | null;
 };
 
 function escapeAttribute(value: string): string {
@@ -38,6 +39,16 @@ export function assembleSystemPrompt(input: SystemPromptInput): string {
 
   if (input.relevantMemories?.trim()) {
     sections.push(`## Things to remember\n${input.relevantMemories.trim()}`);
+  }
+
+  if (input.agentStatusSummary?.trim()) {
+    sections.push(
+      "## Registered agents\n" +
+        "You can call a registered agent's read-only tools with call_agent_tool to answer " +
+        "questions about its current status, metrics, or data. You cannot pause, resume, or " +
+        "kill an agent from chat — that only happens from the Agents page.\n" +
+        input.agentStatusSummary.trim(),
+    );
   }
 
   if (input.relevantDocumentChunks.length > 0) {
