@@ -19,6 +19,7 @@
     "@kimberly/config": "workspace:*",
     "@kimberly/db": "workspace:*",
     "@kimberly/logger": "workspace:*",
+    "@kimberly/sdk": "workspace:*",
     "@sentry/nextjs": "^8.47.0",
     "@supabase/supabase-js": "^2.120.0",
     "ai": "^7.1.1",
