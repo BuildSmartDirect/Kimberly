@@ -13,7 +13,7 @@
   "dependencies": {
     "@kimberly/config": "workspace:*",
     "@kimberly/db": "workspace:*",
-    "pino": "^9.6.0"
+    "pino": "^10.4.0"
   },
   "devDependencies": {
     "eslint": "^9.17.0",
