@@ -14,7 +14,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.115",
     "@ai-sdk/react": "^4.0.196",
-    "@clerk/nextjs": "^6.9.6",
+    "@clerk/nextjs": "^7.12.3",
     "@kimberly/auth": "workspace:*",
     "@kimberly/config": "workspace:*",
     "@kimberly/db": "workspace:*",
