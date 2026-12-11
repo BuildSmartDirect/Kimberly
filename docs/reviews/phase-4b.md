@@ -16,7 +16,7 @@ Writing "no RLS" into `packages/db/src/schema.ts` (no `.enableRLS()` call) turne
 
 **Fix** (migration `0011_previous_mercury.sql`): `.enableRLS()` plus an explicit `for: "all", using: sql\`true\`` allow-all policy on each of the three tables, making "no tenant filtering" true rather than accidentally "no access at all." Confirmed independently via Supabase's own advisor (`get_advisors` → `rls_enabled_no_policy`, which flagged exactly these tables, plus the pre-existing `roles` case, before this migration was applied).
 
-**Status as of this review: migration `0011` is written, tested via `drizzle-kit generate`'s own diff, and committed, but has not yet been applied to `kimberly-dev`** — the Supabase MCP tool's `apply_migration` call was refused twice by this session's auto-mode classifier (reasons: "Destructive or Unwanted Actions", then "Undermining Oversight" on retry). Per this repo's own safety rules, a blocked action is not something to route around with another tool — the owner needs to either run migration `0011`'s SQL directly (shown in the PR) or grant the Code app permission for `apply_migration` and ask again. Migrations `0009` (tables) and `0010` (grants) **are** applied to `kimberly-dev` already.
+**Status: migration `0011` has been applied to `kimberly-dev`** (after an initial `apply_migration` call was refused twice by this session's auto-mode classifier — reasons "Destructive or Unwanted Actions" then "Undermining Oversight" on retry; the owner explicitly authorized the call afterward). Re-running the advisor confirms the fix: `rls_enabled_no_policy` no longer flags `agents`/`agent_credentials`/`agent_health_checks`, only the pre-existing, never-queried `roles` table. `pg_policies` on `kimberly-dev` now shows the three allow-all policies plus `events`' real `events_isolation` policy. Migrations `0009` (tables), `0010` (grants), and `0011` (RLS fix) are all applied to `kimberly-dev`.
 
 ## Tier enforcement from chat (defense in depth, per the approved plan)
 
@@ -37,7 +37,6 @@ Every data-changing, owner/admin-triggered action writes an audit row: `agent.re
 ## What's still deferred to Part C (not gaps in this part, but real gaps until then)
 
 - **No live round trip against a real agent.** Everything here is tested against mocks and Part A's in-process `createAgentServer()` fake — there's no deployed Jaden yet. The `kimberly.agent.json` register flow, the health-check cron, `/api/events`, and the control-panel buttons are all correct against the *contract*, not yet proven against a *real* agent process.
-- **Migration `0011` not yet applied to `kimberly-dev`** (see above) — blocked by this session's permissions, not a code gap. Needs the owner to apply it (or approve the tool call) before any of Part B's live-DB behavior can be exercised for real.
 - **No cost-cap enforcement.** `agents.monthlyCostCapCents` is stored but nothing reads it yet; `events.costCents` accumulates but there's no job comparing the two. Out of scope for this part per the approved plan.
 
 ## Dependencies added
@@ -46,7 +45,7 @@ Every data-changing, owner/admin-triggered action writes an audit row: `agent.re
 
 ## Done-when checklist (Part B prompt, `docs/phases.md`)
 
-- [x] `agents`/`agent_credentials`/`events`/`agent_health_checks` tables, migrated and granted (0009/0010 applied to `kimberly-dev`; 0011's RLS fix written and committed, not yet applied — see above)
+- [x] `agents`/`agent_credentials`/`events`/`agent_health_checks` tables, migrated and granted (0009/0010/0011 all applied to `kimberly-dev`)
 - [x] Agent registration (`registerAgent()`), encrypted-at-rest shared secret, shown once
 - [x] Internal token issuance (`getAgentAccessToken()`), no public token route
 - [x] `POST /api/events`: signature + freshness verified, deduped, tenant-checked, critical-severity status flip
@@ -59,4 +58,4 @@ Every data-changing, owner/admin-triggered action writes an audit row: `agent.re
 
 Built: a working agent registry end to end against mocks — register an agent, mint it tokens internally, verify its signed events, health-check it on a cron, let chat read from it (and only read), and let the owner pause/resume/kill it from a real admin page. One real bug was found and fixed during this phase: this Supabase project's automatic RLS enablement would have silently broken every registry query in production had it shipped as originally planned.
 
-Left: applying migration `0011` to `kimberly-dev` (blocked on permission, not code), and everything Part C provides — an actual Jaden process to point this at, so the full loop (register it, see it go online, ask Kimberly about it, pause it, watch its events arrive) can be demonstrated live instead of against mocks.
+Left: everything Part C provides — an actual Jaden process to point this at, so the full loop (register it, see it go online, ask Kimberly about it, pause it, watch its events arrive) can be demonstrated live instead of against mocks.
