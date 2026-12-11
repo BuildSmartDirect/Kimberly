@@ -282,9 +282,16 @@ export const documentChunks = pgTable(
 // Phase 4 — agent registry. Unlike every table above, agents/agentCredentials/
 // agentHealthChecks are Kimberly's own operational config (which agents exist,
 // their credentials, their health history), not client data, so they carry no
-// tenantId and have no RLS policy — same as `roles`. `events` is the one
-// exception: an event describes work an agent did for a specific client, so
-// it stays tenant-scoped and RLS-isolated like every other client-data table.
+// tenantId and no tenant-filtering policy — same as `roles`. `events` is the
+// one exception: an event describes work an agent did for a specific client,
+// so it stays tenant-scoped and RLS-isolated like every other client-data table.
+//
+// This Supabase project auto-enables RLS on every new public table (see the
+// `ensure_rls` event trigger) regardless of what we declare here, and RLS
+// enabled with zero policies default-denies everyone but the table owner —
+// which would silently break every kimberly_app query against these three
+// tables. So each still needs .enableRLS() plus an explicit allow-all policy,
+// to make "no tenant filtering" true rather than "no access at all".
 export const agents = pgTable("agents", {
   id: uuid("id").primaryKey().defaultRandom(),
   // The agent's own manifest id (e.g. "jaden"), distinct from our internal uuid.
@@ -304,7 +311,8 @@ export const agents = pgTable("agents", {
     "agents_status_check",
     sql`${table.status} in ('registered', 'online', 'down', 'paused', 'killed')`,
   ),
-]);
+  pgPolicy("agents_no_tenant_scope", { for: "all", using: sql`true` }),
+]).enableRLS();
 
 export const agentCredentials = pgTable("agent_credentials", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -320,7 +328,7 @@ export const agentCredentials = pgTable("agent_credentials", {
   // that need the raw secret, not just something to compare a hash against.
   encryptedSecret: text("encrypted_secret").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, () => [pgPolicy("agent_credentials_no_tenant_scope", { for: "all", using: sql`true` })]).enableRLS();
 
 export const events = pgTable(
   "events",
@@ -372,5 +380,8 @@ export const agentHealthChecks = pgTable(
     status: text("status"),
     errorMessage: text("error_message"),
   },
-  (table) => [index("agent_health_checks_agent_id_checked_at_idx").on(table.agentId, table.checkedAt)],
-);
+  (table) => [
+    index("agent_health_checks_agent_id_checked_at_idx").on(table.agentId, table.checkedAt),
+    pgPolicy("agent_health_checks_no_tenant_scope", { for: "all", using: sql`true` }),
+  ],
+).enableRLS();
