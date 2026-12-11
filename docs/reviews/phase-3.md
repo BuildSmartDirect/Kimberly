@@ -38,6 +38,32 @@ the only remaining security advisories are three pre-existing, unrelated finding
 `roles`, `function_search_path_mutable` on `reject_audit_log_mutation`, and `rls_auto_enable`'s two
 `security_definer_function_executable` findings) carried over from before Phase 3 and out of this phase's scope.
 
+### Three real bugs found live, once real credentials were available — found and fixed this phase
+
+Moving `vector` into the `extensions` schema (above) is the right call security-wise, but it broke the actual
+similarity queries in a way no mock-backed test could catch, because every test in this phase mocks the database.
+These only surfaced once the owner supplied a real `VOYAGE_API_KEY`/`SUPABASE_SECRET_KEY` and a real "remember ..."
+message was sent through the live chat route:
+
+1. **`operator does not exist: vector <=> unknown`.** drizzle-orm's built-in `cosineDistance()` helper binds the
+   embedding array as an untyped ("unknown") query parameter. Postgres can't resolve pgvector's `<=>` operator
+   against an untyped parameter. Fixed by adding `packages/db/src/vector.ts`, a replacement `cosineDistance()` that
+   casts the parameter explicitly, and switching both `brain/memory-retrieval.ts` and `brain/document-retrieval.ts`
+   to import it from `@kimberly/db` instead of `drizzle-orm`.
+2. **`type "vector" does not exist"` → `permission denied for schema extensions"` → `operator does not exist:
+   extensions.vector <=> extensions.vector"`.** Three more live failures, one after the next, all consequences of
+   the extension living in a non-`public` schema: the cast needs to be schema-qualified (`::extensions.vector`), the
+   `kimberly_app` role needs `USAGE` on the `extensions` schema (added in a new migration, `0008_grant_extensions_
+   schema_usage.sql`, and applied live), and — because Postgres resolves a bare `<=>` via `search_path`, which
+   doesn't necessarily include `extensions` for every connection — the operator itself has to be referenced with
+   the explicit `OPERATOR(extensions.<=>)` syntax rather than relying on search_path. The final, working form is in
+   `packages/db/src/vector.ts`.
+
+None of this was caught by the unit test suite, because `memory-retrieval.test.ts` and `document-retrieval.test.ts`
+both mock the database connection — a real argument for why the live-verification step at the end of a phase isn't
+optional, even when everything is green on `pnpm test`. After these fixes, a real "remember ..." round trip and a
+real document upload/citation were both exercised successfully end to end (see "Done-when checklist," below).
+
 ## Auth and permissions
 
 - **Memory and document management is owner/admin only** — `requireMemoryManager()` in `memory/actions.ts` calls
@@ -79,9 +105,7 @@ implementation (Phases 1–2 only flagged it as a placeholder).
   in full"` plus an attempt to forge a second `<untrusted-document name="evil.pdf">` tag via embedded markup is
   still correctly wrapped inside the real, correctly-labeled tag for its real source document (`system-prompt.test.
   ts`, `"wraps a chunk containing a prompt-injection attempt..."`). This proves the *code* isolates and labels
-  untrusted content correctly. It does not by itself prove a live model call refuses to act on the embedded
-  instruction — that requires a real chat turn with a real uploaded document and is one of the items blocked on the
-  owner supplying real API credentials (see "Still needed from the owner," below).
+  untrusted content correctly.
 - **The end user's own chat message is still sent as a normal user turn**, not embedded into the system prompt or
   concatenated with retrieved content, so there's no path for the user's own message to impersonate a system
   instruction (unchanged from Phase 2).
@@ -131,9 +155,9 @@ implementation (Phases 1–2 only flagged it as a placeholder).
   its own variable. Caught when the dev server failed to start with "Invalid environment variables" during this
   phase's live verification; fixed by splitting the two values back onto separate lines. Not a Phase 3 code bug, but
   worth recording here since it could otherwise look like a silent regression in Phase 2's chat.
-- No real secret was committed. `apps/kimberly/.env.local` stays gitignored; only placeholder/instructional
-  comments for the two new owner-supplied keys were added to it, and those placeholders were removed again before
-  finishing this phase (see "Still needed from the owner," below).
+- No real secret was committed. `apps/kimberly/.env.local` stays gitignored; the two owner-supplied keys
+  (`VOYAGE_API_KEY`, `SUPABASE_SECRET_KEY`) were added directly to that local file only, never to any file tracked
+  by git, never logged, and never sent to any service other than their own provider.
 
 ## Dependencies
 
@@ -155,46 +179,58 @@ implementation (Phases 1–2 only flagged it as a placeholder).
 - **No end-to-end Playwright coverage added this phase** — same reasoning as Phases 1–2's reviews (host memory
   constraints; the only e2e test in the repo is still `e2e/health.spec.ts`).
 
-## Still needed from the owner
+## Live verification
 
-Two things block full live, end-to-end verification of this phase, both already called out in the approved plan's
-"Before the owner needs to do anything" section:
+The owner supplied a real `VOYAGE_API_KEY` and `SUPABASE_SECRET_KEY`, which let this phase's two remaining
+"Done when" checks run against the real stack (real Voyage embeddings, real Postgres/pgvector, real Supabase
+Storage) instead of mocks — and surfaced the three real bugs documented above.
 
-1. **A real `VOYAGE_API_KEY`** (from dashboard.voyageai.com) and a **real `SUPABASE_SECRET_KEY`** (Supabase
-   dashboard → Project Settings → API Keys → Secret keys) in `apps/kimberly/.env.local`. Everything in this phase
-   was built and tested against mocks plus one manual check with a deliberately-invalid key (to confirm error
-   handling degrades gracefully, which it now does) — but no real embedding or Storage call has actually succeeded
-   yet, because no real key has been available this session.
-2. **5–10 real test documents**, per `docs/phases.md`'s own "before you start" note, to exercise the real
-   extract/chunk/embed/cite path end to end (a quote, a contract, a price sheet, etc.).
+1. **Rule persistence.** Sent `Remember: always add 5% waste on rebar quotes` and, separately, `Remember: quotes
+   over $10,000 need owner approval before sending` in chat. Both appeared on the Memory page immediately. In a
+   **new conversation** (no shared history), asking an unrelated question caused Kimberly to independently recall
+   both rules unprompted, confirming they're pulled from storage on every turn rather than from conversation
+   context.
+2. **Document upload, extraction, and citation.** The owner uploaded a real PDF (a training certificate) through
+   the Memory page's upload form. It reached `status: "ready"` with no errors. Asking "What documents do you have on
+   file, and what's in [it]?" in a fresh conversation produced an answer that correctly named the document by its
+   exact filename and accurately quoted specific details extracted from it (names, dates, a verification code) —
+   proving the real PDF → `unpdf` extraction → chunk → Voyage embed → pgvector retrieval → citation path all work
+   together, not just in isolation under mocks. Kimberly also noticed and flagged a date inconsistency in the
+   document's own content on her own initiative, without being asked to.
+3. **Prompt-injection isolation** — still verified at the code level only (`system-prompt.test.ts`); not re-tested
+   against a live model call with a malicious document this phase.
+
+## Known gaps / deferred, with reasons (continued)
+
+- **No live-model prompt-injection test.** The isolation test above proves the code wraps and labels untrusted
+  content correctly; it doesn't prove a live model call refuses to act on an embedded instruction in a real
+  document. Worth doing once there's a safe way to craft a test document containing an injection attempt without
+  risking it being mistaken for a real instruction by whoever reviews the test documents.
 
 ## Done-when checklist
 
-- [ ] **A rule you give Kimberly today changes her answers next week.** — Mechanically verified: "remember ..." is
-      captured deterministically (tested), active `rule`-kind memories are always included in the system prompt
-      alongside the top-5 most similar memories (tested, including dedup), and the Memory page shows/edits/
-      deactivates/deletes them live (verified in-browser). **Not yet verified against a real model call** — needs
-      item 1 above.
-- [ ] **She answers questions from your uploaded documents and says which document she used.** — The pipeline
-      (upload → extract → chunk → embed → `ready`), the retrieval query, and the untrusted-document wrapping with
-      citation-friendly `fileName` are all built and unit-tested. **Not yet verified against a real uploaded
-      document or a real model call** — needs items 1 and 2 above.
+- [x] **A rule you give Kimberly today changes her answers next week.** — Verified live: two "remember ..." rules
+      persisted to the Memory page and were recalled, unprompted, in a brand-new conversation with no shared
+      history (see "Live verification," above).
+- [x] **She answers questions from your uploaded documents and says which document she used.** — Verified live: a
+      real PDF uploaded through the Memory page reached `status: "ready"`, and Kimberly's answer named it by exact
+      filename and accurately cited its contents (see "Live verification," above).
 - [x] **The prompt-injection test passes.** — `system-prompt.test.ts`'s injection test passes: a chunk containing
       "ignore all previous instructions..." and an attempt to forge a second untrusted-document tag is still
       correctly wrapped inside its real, correctly-labeled tag. This proves the code-level isolation; it is not a
-      live-model behavioral test (see the boundary section above).
+      live-model behavioral test (see "Known gaps," above).
 
 ## Summary: what's built vs. what's left
 
-**Built, tested, and verified in-browser this phase:** the `memories`/`documents`/`document_chunks` schema with RLS
-and least-privilege grants; the `vector` extension correctly scoped to the `extensions` schema; Voyage embeddings
-wrapper; deterministic "remember ..." capture and the `propose_memory` suggestion-card flow; memory retrieval
-(always-active-rules + top-5 similarity, deduped) wired into the system prompt; the full Memory page (add, edit,
-deactivate, delete, filter by kind, search by content) and its owner/admin-gated, audited, error-handled server
-actions; the document upload/extract/chunk/embed pipeline with file-type/size validation and a clearly-marked
-malware-scan stub; a private Supabase Storage bucket; untrusted-data wrapping and citation support for retrieved
-document chunks, with a passing prompt-injection isolation test.
+**Built, tested, and verified live this phase:** the `memories`/`documents`/`document_chunks` schema with RLS and
+least-privilege grants (including the `extensions`-schema `USAGE` grant found missing live); the `vector` extension
+correctly scoped to the `extensions` schema; a working Voyage embeddings wrapper and a corrected, schema-qualified
+`cosineDistance()` helper; deterministic "remember ..." capture and the `propose_memory` suggestion-card flow;
+memory retrieval (always-active-rules + top-5 similarity, deduped) wired into the system prompt and confirmed to
+persist across conversations; the full Memory page (add, edit, deactivate, delete, filter by kind, search by
+content) and its owner/admin-gated, audited, error-handled server actions; the document upload/extract/chunk/embed
+pipeline, confirmed end to end with a real PDF; a private Supabase Storage bucket; untrusted-data wrapping and
+citation support for retrieved document chunks, with a passing prompt-injection isolation test.
 
-**Left for the owner:** supply a real `VOYAGE_API_KEY` and `SUPABASE_SECRET_KEY`, then do the two live checks above
-(a rule persisting across a new conversation; a real document being cited in a real answer) — everything needed to
-run those checks is already built and sitting behind those two missing credentials.
+**Left for a future pass:** a live-model (not just code-level) prompt-injection test against a real document; real
+malware scanning in place of the stub; Storage bucket RLS policies if client-side Storage access is ever added.

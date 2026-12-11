@@ -1,8 +1,8 @@
 import "server-only";
 
 import type { Database } from "@kimberly/db";
-import { memories, withTenant } from "@kimberly/db";
-import { and, cosineDistance, eq } from "drizzle-orm";
+import { cosineDistance, memories, withTenant } from "@kimberly/db";
+import { and, eq } from "drizzle-orm";
 
 import { embedForQuery } from "./embeddings";
 

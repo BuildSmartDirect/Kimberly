@@ -1,8 +1,8 @@
 import "server-only";
 
 import type { Database } from "@kimberly/db";
-import { documentChunks, documents, withTenant } from "@kimberly/db";
-import { cosineDistance, eq } from "drizzle-orm";
+import { cosineDistance, documentChunks, documents, withTenant } from "@kimberly/db";
+import { eq } from "drizzle-orm";
 
 import { embedForQuery } from "./embeddings";
 
