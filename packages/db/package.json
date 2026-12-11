@@ -16,7 +16,7 @@
   "dependencies": {
     "@kimberly/config": "workspace:*",
     "drizzle-orm": "^0.38.2",
-    "postgres": "^3.4.5"
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
