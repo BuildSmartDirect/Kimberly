@@ -21,7 +21,11 @@
         "VOYAGE_API_KEY",
         "AGENT_CREDENTIAL_ENCRYPTION_KEY",
         "INNGEST_EVENT_KEY",
-        "INNGEST_SIGNING_KEY"
+        "INNGEST_SIGNING_KEY",
+        "JADEN_DATABASE_URL",
+        "KIMBERLY_SHARED_SECRET",
+        "KIMBERLY_EVENTS_URL",
+        "JADEN_TENANT_ID"
       ]
     },
     "dev": {
