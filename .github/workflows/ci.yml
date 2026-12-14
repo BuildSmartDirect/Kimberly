@@ -18,6 +18,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+      AGENT_CREDENTIAL_ENCRYPTION_KEY: ${{ secrets.AGENT_CREDENTIAL_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@v4
 
