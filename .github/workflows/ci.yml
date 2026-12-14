@@ -19,6 +19,8 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
       AGENT_CREDENTIAL_ENCRYPTION_KEY: ${{ secrets.AGENT_CREDENTIAL_ENCRYPTION_KEY }}
+      INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+      INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@v4
 
