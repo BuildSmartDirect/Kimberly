@@ -7,6 +7,7 @@ const BASE_INPUT = {
   recentConversationsSummary: null,
   relevantMemories: null,
   relevantDocumentChunks: [],
+  agentStatusSummary: null,
 };
 
 describe("assembleSystemPrompt", () => {
@@ -17,6 +18,7 @@ describe("assembleSystemPrompt", () => {
     expect(prompt).not.toContain("Recent conversations");
     expect(prompt).not.toContain("Things to remember");
     expect(prompt).not.toContain("Reference material");
+    expect(prompt).not.toContain("Registered agents");
   });
 
   it("includes the owner profile section when present", () => {
@@ -99,5 +101,20 @@ describe("assembleSystemPrompt", () => {
   it("omits the documents section when no chunks were retrieved", () => {
     const prompt = assembleSystemPrompt({ ...BASE_INPUT, relevantDocumentChunks: [] });
     expect(prompt).not.toContain("Reference material");
+  });
+
+  it("includes the registered-agents section when present", () => {
+    const prompt = assembleSystemPrompt({
+      ...BASE_INPUT,
+      agentStatusSummary: "- Jaden (id: jaden): online",
+    });
+    expect(prompt).toContain("## Registered agents");
+    expect(prompt).toContain("Jaden (id: jaden): online");
+    expect(prompt).toContain("call_agent_tool");
+  });
+
+  it("ignores a blank agentStatusSummary", () => {
+    const prompt = assembleSystemPrompt({ ...BASE_INPUT, agentStatusSummary: "  " });
+    expect(prompt).not.toContain("Registered agents");
   });
 });

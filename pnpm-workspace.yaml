@@ -6,3 +6,7 @@ allowBuilds:
   "@clerk/shared": true
   "@sentry/cli": true
   esbuild: true
+  # Transitive dep of inngest (Phase 4b). Its postinstall just warns on a
+  # version-scheme mismatch (see protobufjs/scripts/postinstall.js) — no
+  # native build, no network, nothing unsafe to run.
+  protobufjs: true

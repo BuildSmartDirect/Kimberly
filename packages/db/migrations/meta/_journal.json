@@ -64,6 +64,27 @@
       "when": 1796936500000,
       "tag": "0008_grant_extensions_schema_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797006685829,
+      "tag": "0009_whole_forgotten_one",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797006700000,
+      "tag": "0010_agent-registry-grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797008870764,
+      "tag": "0011_previous_mercury",
+      "breakpoints": true
     }
   ]
 }

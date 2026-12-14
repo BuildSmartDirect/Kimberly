@@ -18,7 +18,10 @@
         "SUPABASE_SECRET_KEY",
         "ANTHROPIC_API_KEY",
         "AI_MODEL",
-        "VOYAGE_API_KEY"
+        "VOYAGE_API_KEY",
+        "AGENT_CREDENTIAL_ENCRYPTION_KEY",
+        "INNGEST_EVENT_KEY",
+        "INNGEST_SIGNING_KEY"
       ]
     },
     "dev": {
@@ -52,7 +55,10 @@
         "SUPABASE_SECRET_KEY",
         "ANTHROPIC_API_KEY",
         "AI_MODEL",
-        "VOYAGE_API_KEY"
+        "VOYAGE_API_KEY",
+        "AGENT_CREDENTIAL_ENCRYPTION_KEY",
+        "INNGEST_EVENT_KEY",
+        "INNGEST_SIGNING_KEY"
       ]
     },
     "db:generate": {

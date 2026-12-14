@@ -7,6 +7,7 @@ import { convertToModelMessages, streamText, tool, type UIMessage } from "ai";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { callAgentReadTool } from "./agents";
 import { calculateCostCents } from "./pricing";
 
 /**
@@ -23,6 +24,33 @@ const proposeMemoryTool = tool({
     content: z.string().min(1).max(20_000),
   }),
 });
+
+/**
+ * The only path the chat brain has to call out to a registered agent. Always
+ * read-tier: callAgentReadTool() itself refuses anything not declared
+ * read-tier in the agent's own manifest, so act/approve tools stay
+ * unreachable from chat regardless of what the model asks for.
+ */
+function callAgentToolDefinition(db: Database) {
+  return tool({
+    description:
+      "Call a read-only tool on a registered agent (e.g. Jaden) to check its current status, " +
+      "metrics, or data. Only works for tools declared read-tier in that agent's manifest — " +
+      "you cannot use this to pause, resume, kill, or change an agent's configuration.",
+    inputSchema: z.object({
+      agentId: z.string().min(1),
+      toolName: z.string().min(1),
+      input: z.record(z.unknown()).optional(),
+    }),
+    execute: async ({ agentId, toolName, input }) => {
+      try {
+        return await callAgentReadTool(db, agentId, toolName, input);
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : "Tool call failed" };
+      }
+    },
+  });
+}
 
 export function toUIMessage(row: { id: string; role: string; content: string }): UIMessage {
   return {
@@ -50,7 +78,7 @@ export async function streamKimberlyReply(input: StreamKimberlyReplyInput): Prom
     model: anthropic(input.model),
     instructions: input.instructions,
     messages: await convertToModelMessages(input.uiMessages),
-    tools: { propose_memory: proposeMemoryTool },
+    tools: { propose_memory: proposeMemoryTool, call_agent_tool: callAgentToolDefinition(input.db) },
     onEnd: async ({ usage, text }) => {
       const { costCents } = calculateCostCents(input.model, usage.inputTokens ?? 0, usage.outputTokens ?? 0);
 

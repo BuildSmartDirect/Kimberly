@@ -10,6 +10,7 @@ import { conversations, messages, ownerProfile, withTenant } from "@kimberly/db"
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { getAgentStatusSummary } from "@/brain/agent-status";
 import { getRecentConversationsSummary } from "@/brain/conversation-summary";
 import { getRelevantDocumentChunks } from "@/brain/document-retrieval";
 import { createMemory, extractRememberDirective } from "@/brain/memories";
@@ -123,11 +124,13 @@ export async function POST(request: Request): Promise<Response> {
   );
   const relevantMemories = await getRelevantMemories(db, actor.tenantId, messageText);
   const relevantDocumentChunks = await getRelevantDocumentChunks(db, actor.tenantId, messageText);
+  const agentStatusSummary = await getAgentStatusSummary(db);
   const instructions = assembleSystemPrompt({
     ownerProfile: profile?.content ?? null,
     recentConversationsSummary,
     relevantMemories,
     relevantDocumentChunks,
+    agentStatusSummary,
   });
 
   return streamKimberlyReply({

@@ -41,6 +41,10 @@ vi.mock("@/brain/document-retrieval", () => ({
   getRelevantDocumentChunks: () => Promise.resolve([]),
 }));
 
+vi.mock("@/brain/agent-status", () => ({
+  getAgentStatusSummary: () => Promise.resolve(null),
+}));
+
 const { streamKimberlyReplyMock } = vi.hoisted(() => ({
   streamKimberlyReplyMock: vi.fn(() => Promise.resolve(new Response("ok"))),
 }));
