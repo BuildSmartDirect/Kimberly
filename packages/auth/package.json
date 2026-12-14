@@ -13,7 +13,7 @@
   "dependencies": {
     "@kimberly/config": "workspace:*",
     "@kimberly/db": "workspace:*",
-    "drizzle-orm": "^0.38.2"
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "eslint": "^9.17.0",
