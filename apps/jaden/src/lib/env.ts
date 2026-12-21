@@ -21,6 +21,10 @@ const envSchema = z.object({
   // look this up itself (no cross-database access), so the owner pastes it in.
   JADEN_TENANT_ID: z.string().uuid(),
 
+  // No dedicated Sentry project exists for Jaden yet (not part of Phase 4c's
+  // approved infrastructure list) — unlike Kimberly's env.ts, this stays
+  // optional in every environment. sentry.*.config.ts's own `enabled: Boolean(...)`
+  // guard means an unset DSN just disables reporting rather than breaking anything.
   SENTRY_DSN: z.string().url().optional(),
 });
 
@@ -31,10 +35,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (!parsed.success) {
     const issues = parsed.error.issues.map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`).join("\n");
     throw new Error(`Invalid environment variables:\n${issues}`);
-  }
-
-  if (parsed.data.NODE_ENV === "production" && !parsed.data.SENTRY_DSN) {
-    throw new Error("SENTRY_DSN is required when NODE_ENV=production");
   }
 
   return parsed.data;
