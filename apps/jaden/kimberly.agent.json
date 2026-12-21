@@ -3,7 +3,7 @@
   "name": "Jaden",
   "owner": "Build Smart Direct",
   "version": "0.1.0",
-  "mcp_url": "https://REPLACE-WITH-DEPLOYED-URL.vercel.app/mcp",
+  "mcp_url": "https://kimberly-jaden-dev-git-phase-4c-jaden-buildsmartdirect.vercel.app/mcp",
   "event_types": ["campaign.sent", "campaign.failed", "contact.unsubscribed"],
   "tools": [
     { "name": "jaden.campaign.list", "tier": "read" },
