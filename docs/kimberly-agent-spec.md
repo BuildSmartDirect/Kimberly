@@ -46,21 +46,25 @@ Every agent's MCP server must expose these core tools with these exact names. Ag
 | `agent.kill` | Stops everything immediately, including running jobs | Act (always allowed for Kimberly's kill switch) |
 | `agent.config.get` / `agent.config.set` | Read or change the agent's settings | Read / Approve |
 
-Agent-specific tools follow the pattern `<agent>.<noun>.<verb>`, for example `campaign.email.draft`, `campaign.email.send`, `quote.rebar.create`. Each one declares its permission tier in the manifest.
+Agent-specific tools follow the pattern `<agent-id>.<noun>.<verb>`, where
+`<agent-id>` is the tool's own manifest `id` field — for example
+`jaden.campaign.email.draft`, `jaden.campaign.email.send`,
+`bsd-quoting.quote.rebar.create`. Each one declares its permission tier in
+the manifest.
 
 **Agent manifest** (stored in the agent's repo as `kimberly.agent.json` and registered in the portal):
 
 ```json
 {
-  "id": "campaign-platform",
-  "name": "Email Campaign Agent",
+  "id": "jaden",
+  "name": "Jaden",
   "owner": "Build Smart Direct",
   "version": "1.0.0",
-  "mcp_url": "https://campaigns.example.com/mcp",
+  "mcp_url": "https://jaden.example.com/mcp",
   "event_types": ["campaign.sent", "campaign.failed", "contact.unsubscribed"],
   "tools": [
-    { "name": "campaign.email.draft", "tier": "act" },
-    { "name": "campaign.email.send", "tier": "approve" }
+    { "name": "jaden.campaign.email.draft", "tier": "act" },
+    { "name": "jaden.campaign.email.send", "tier": "approve" }
   ],
   "monthly_cost_cap_usd": 200
 }
