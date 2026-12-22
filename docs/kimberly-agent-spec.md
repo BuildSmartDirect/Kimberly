@@ -176,9 +176,14 @@ Add a row each time a new agent is planned. The order below matches the build ph
 
 | Agent ID | Agent | What it does | Example tools | Connects in |
 | --- | --- | --- | --- | --- |
-| `campaign-platform` | Email Campaign Agent | Builds, sends and analyzes email campaigns (texting later) for your business and clients | `campaign.email.draft`, `campaign.email.send`, `campaign.stats.get` | Phase 4 (first agent) |
+| `jaden` | Jaden | Generates and sends email, text, TV ad and social media campaigns for your business and clients | `jaden.campaign.list`, `jaden.campaign.stats.get`, `jaden.contacts.count` (read-tier so far) | Phase 4 (first agent) |
 | `iot-platform` | IoT Product Platform | Lets engineers design IoT products on your boards and gateway | `iot.device.list`, `iot.project.status` | Phase 8 |
 | `bsd-quoting` | Build Smart Direct Quoting (proposed) | Rebar and product quotes, supplier and freight tracking | `quote.rebar.create`, `shipment.status.get` | Phase 8 |
+
+Jaden is the one exception to "build every agent in this monorepo" above: its
+real implementation lives in its own separate repository, not in
+`apps/jaden` here. See `docs/decisions/0001-single-kimberly-separate-jaden-repo.md`
+for why, and what that repo still has to follow from this spec unchanged.
 
 ## Rules for developers (Claude Code / ChatGPT)
 

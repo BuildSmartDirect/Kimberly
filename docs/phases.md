@@ -241,7 +241,7 @@ Turn on act and approve tiers:
 4. Act-tier tools run automatically, are audited, and respect each agent's daily and monthly cost caps.
 5. Cost caps: warn at 80%, pause act-tier tools at 100% until I raise the cap.
 6. Master kill switch in the header: calls agent.kill on every agent, confirms, audits.
-7. Add Jaden tools: jaden.email.draft (act), jaden.campaign.schedule (approve), jaden.campaign.send (approve), jaden.contacts.import (approve).
+7. ~~Add Jaden tools: jaden.email.draft (act), jaden.campaign.schedule (approve), jaden.campaign.send (approve), jaden.contacts.import (approve).~~ Cancelled — real Jaden is built in its own separate repo, not in `apps/jaden` here. See `docs/decisions/0001-single-kimberly-separate-jaden-repo.md`. That repo adds its own act/approve tools following this same manifest/tier/approval contract; nothing to build here for Jaden specifically.
 8. Tests: approve-tier tools refuse without a valid ID, IDs can't be reused or used with different inputs, expired approvals fail, cost caps pause work, the kill switch stops all agents.
 
 Plan first. End with docs/reviews/phase-6.md.
