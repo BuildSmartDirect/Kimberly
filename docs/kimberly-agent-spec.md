@@ -46,21 +46,25 @@ Every agent's MCP server must expose these core tools with these exact names. Ag
 | `agent.kill` | Stops everything immediately, including running jobs | Act (always allowed for Kimberly's kill switch) |
 | `agent.config.get` / `agent.config.set` | Read or change the agent's settings | Read / Approve |
 
-Agent-specific tools follow the pattern `<agent>.<noun>.<verb>`, for example `campaign.email.draft`, `campaign.email.send`, `quote.rebar.create`. Each one declares its permission tier in the manifest.
+Agent-specific tools follow the pattern `<agent-id>.<noun>.<verb>`, where
+`<agent-id>` is the tool's own manifest `id` field — for example
+`jaden.campaign.email.draft`, `jaden.campaign.email.send`,
+`bsd-quoting.quote.rebar.create`. Each one declares its permission tier in
+the manifest.
 
 **Agent manifest** (stored in the agent's repo as `kimberly.agent.json` and registered in the portal):
 
 ```json
 {
-  "id": "campaign-platform",
-  "name": "Email Campaign Agent",
+  "id": "jaden",
+  "name": "Jaden",
   "owner": "Build Smart Direct",
   "version": "1.0.0",
-  "mcp_url": "https://campaigns.example.com/mcp",
+  "mcp_url": "https://jaden.example.com/mcp",
   "event_types": ["campaign.sent", "campaign.failed", "contact.unsubscribed"],
   "tools": [
-    { "name": "campaign.email.draft", "tier": "act" },
-    { "name": "campaign.email.send", "tier": "approve" }
+    { "name": "jaden.campaign.email.draft", "tier": "act" },
+    { "name": "jaden.campaign.email.send", "tier": "approve" }
   ],
   "monthly_cost_cap_usd": 200
 }
@@ -176,9 +180,14 @@ Add a row each time a new agent is planned. The order below matches the build ph
 
 | Agent ID | Agent | What it does | Example tools | Connects in |
 | --- | --- | --- | --- | --- |
-| `campaign-platform` | Email Campaign Agent | Builds, sends and analyzes email campaigns (texting later) for your business and clients | `campaign.email.draft`, `campaign.email.send`, `campaign.stats.get` | Phase 4 (first agent) |
+| `jaden` | Jaden | Generates and sends email, text, TV ad and social media campaigns for your business and clients | `jaden.campaign.list`, `jaden.campaign.stats.get`, `jaden.contacts.count` (read-tier so far) | Phase 4 (first agent) |
 | `iot-platform` | IoT Product Platform | Lets engineers design IoT products on your boards and gateway | `iot.device.list`, `iot.project.status` | Phase 8 |
 | `bsd-quoting` | Build Smart Direct Quoting (proposed) | Rebar and product quotes, supplier and freight tracking | `quote.rebar.create`, `shipment.status.get` | Phase 8 |
+
+Jaden is the one exception to "build every agent in this monorepo" above: its
+real implementation lives in its own separate repository, not in
+`apps/jaden` here. See `docs/decisions/0001-single-kimberly-separate-jaden-repo.md`
+for why, and what that repo still has to follow from this spec unchanged.
 
 ## Rules for developers (Claude Code / ChatGPT)
 
