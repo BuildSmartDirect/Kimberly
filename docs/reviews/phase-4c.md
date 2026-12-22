@@ -32,29 +32,41 @@ One deliberately-left gap: `CLERK_WEBHOOK_SECRET`'s value, in both preview and t
 
 Both Jaden's new project and Kimberly's existing one had Vercel's SSO/"Vercel Authentication" protection on by default (`ssoProtection.deploymentType: "all_except_custom_domains"` — meaning every `*.vercel.app` URL redirects unauthenticated requests to a Vercel login page, including plain server-to-server HTTP calls). Verified directly: an unauthenticated `GET /` returned a `302` to Vercel's login before the fix, and `200`/a correct `401` (not a redirect) from Jaden's `/mcp` route after. This is the kind of control covered by "confirm before turning off a security protection" — flagged to the owner, who approved disabling it on both projects before it was changed. Left on: deployment password protection, trusted-IP restrictions (neither was in use).
 
-## What's verified so far
+## Two more live bugs, caught only once a real agent existed to find them
 
-- `pnpm typecheck`, `pnpm lint`, `pnpm test` all pass for `@kimberly/jaden` (11 tests: `state.ts`'s health/status/metrics/pause/resume/kill/config round-trip, the 3 read-tier tools' tier declarations and query behavior) and across the whole monorepo.
-- Jaden's schema migration applied live; RLS + policy coverage confirmed by direct query, not assumption.
-- Jaden deploys successfully to its own Vercel project (`kimberly-jaden-dev`), reachable over HTTPS, `/mcp` correctly rejects unauthenticated requests with `401`.
-- Kimberly's production deployment now builds and serves successfully for the first time.
+Once Jaden was registered (the owner signed in to `/agents` with Clerk + MFA from their phone) and the real shared secret was wired in, driving an actual event through the live stack surfaced two further bugs that no amount of mock-based testing in Part B could have caught:
 
-## What's still open (not gaps in the code — blocked on the owner's own sign-in)
+**Clerk middleware was blocking `/api/events` and `/api/inngest`.** `apps/kimberly/src/middleware.ts`'s public-route matcher only exempted `/sign-in`, `/sign-up`, `/api/health`, and `/api/webhooks/(.*)`. Both of these routes are signature-authenticated (HMAC for agent events, Inngest's own signing for its cron/webhook calls) and were never meant to need a Clerk session — but Clerk's middleware ran first and served a `404` before the route handler ever saw the request. This meant every agent's event submission has always failed, and the 5-minute health-check cron has likely never actually fired in production either. Fixed by adding both paths to the existing public-route list, same pattern as `/api/webhooks`.
 
-- **Jaden is not yet registered with Kimberly.** `/agents` requires Clerk sign-in with a verified second factor for the owner/admin role (`getCurrentUserOrRedirect`, `requireVerifiedSecondFactor`) — this cannot be done on the owner's behalf, and the owner was away from a device that could complete it when this phase's work stopped.
-- Because of that, none of Part C's live "Done when" items are demonstrated yet: Jaden showing "online," chat answering real questions via `jaden.campaign.list`/`stats.get`, Pause/Resume/Kill from the control panel, the seed script's `campaign.sent` event appearing in Kimberly's feed, or a forged/stale event being rejected at `/api/events`.
-- `pnpm --filter @kimberly/jaden db:seed` has not been run — it requires the real `KIMBERLY_SHARED_SECRET` that registration issues; running it against the current bootstrap placeholder secret would not verify against Kimberly's side.
-- `kimberly.agent.json`'s `mcp_url` currently points at `kimberly-jaden-dev`'s **branch alias** (`...git-phase-4c-jaden-buildsmartdirect.vercel.app`), since the branch isn't merged yet — this is stable across redeploys of this branch, but will need a second registration update (or a fresh one) once this merges to `main` and gets a production domain.
+**The tenant-existence check in `/api/events` could never pass.** `tenants` carries an RLS policy (`id = current_setting('app.current_tenant_id')`) that only lets a row through once that GUC already equals the row's id. The old code ran `db.select(...).from(tenants).where(eq(tenants.id, envelope.tenant_id))` on the *unscoped* `db`, before that GUC was ever set — so the check silently saw zero rows and rejected every event as "Unknown tenant_id," for every tenant, always. Fixed by moving the lookup inside the same `withTenant()` block the event insert already uses, so the GUC is set to the candidate tenant_id before checking it — this doesn't weaken isolation, since it only ever confirms the one ID already present in the signed, verified request.
+
+Both were found by literally trying to send one real event and getting a real, wrong HTTP status back — exactly the class of bug Part B's mock-based tests structurally cannot see, since they call the route handler in-process without a real Next.js middleware chain or real RLS enforcement.
+
+## What's verified live, end to end
+
+- `pnpm typecheck`, `pnpm lint`, `pnpm test` pass for `@kimberly/jaden`, `@kimberly/app`, and the whole monorepo (171 Kimberly tests, including a new one covering the fixed tenant-check path).
+- Jaden's schema migration applied live; RLS + policy coverage confirmed by direct query.
+- Jaden deploys successfully to its own Vercel project, reachable over HTTPS, `/mcp` correctly rejects unauthenticated requests with `401`.
+- Kimberly's production deployment builds and serves successfully.
+- **Jaden is registered with Kimberly** and shows `status: "online"` in the `agents` table — meaning the 5-minute Inngest health-check cron actually reached Jaden's live `/mcp` route and recorded success, confirming the `/api/inngest` fix as a side effect.
+- **A real signed event reaches Kimberly and is stored**: the seed script's `campaign.sent` event ("Holiday promo sent to 25 contacts") is in the `events` table, correctly attributed to Jaden's tenant.
+- **A forged signature is rejected** (`401`, wrong secret entirely) and **a stale timestamp is rejected** (`401`, real secret but outside the 5-minute freshness window) — both tested directly against the live endpoint.
+
+## What's still open (blocked on the owner's own sign-in, not on the code)
+
+- Asking Kimberly's chat "How are Jaden's campaigns doing?" and confirming it answers with real numbers via `jaden.campaign.list`/`stats.get` — this exercises the chat UI, which requires a signed-in owner/admin session.
+- Exercising Pause/Resume/Kill from Jaden's control panel and confirming each writes an audit row — same sign-in requirement (`getCurrentUserOrRedirect`, `requireVerifiedSecondFactor`), deliberately not something this session can do on the owner's behalf.
+- `kimberly.agent.json`'s `mcp_url` currently points at `kimberly-jaden-dev`'s **branch alias**, since the branch isn't merged yet — stable across redeploys of this branch, but will need a second registration update (or a fresh one) once this merges to `main` and gets a production domain.
 
 ## Done-when checklist (Part C prompt, `docs/phases.md`)
 
 - [x] `apps/jaden` scaffold: schema, RLS, standard contract (`health`/`status`/`metrics`/`pause`/`resume`/`kill`/`config.get`/`config.set` via `@kimberly/sdk`), 3 read-tier tools, MCP route, status page, manifest
 - [x] Dedicated database, isolated from Kimberly's — Neon instead of Supabase, approved deviation
 - [x] Deployed to its own Vercel project, reachable, SSO-unblocked
-- [ ] Registered with Kimberly — blocked on owner sign-in
-- [ ] Live round trip (online status, chat Q&A, pause/resume/kill, events feed, forged-event rejection) — blocked on registration
-- [ ] `db:seed` run against the real shared secret — blocked on registration
+- [x] Registered with Kimberly — status: online, health check confirmed live
+- [x] Seed script's event reaches Kimberly's feed; forged signature and stale timestamp both rejected live
+- [ ] Chat Q&A and Pause/Resume/Kill from the admin UI — blocked on an owner/admin Clerk+MFA session
 
 ## Summary: what's built vs. what's left
 
-Built and verified: a real, isolated, deployed Jaden agent — schema, RLS, standard contract, read-tier tools, all tested and typechecked — plus two real infrastructure bugs found and fixed along the way (Kimberly's production deployment had never once succeeded since Phase 2, for want of env vars; Vercel's default SSO protection would have silently blocked every agent-to-Kimberly call). Left: the actual registration handshake and live verification loop, both gated on the owner completing a Clerk sign-in with MFA that could not be done remotely this session.
+Built and verified live: a real, isolated, deployed Jaden agent, registered with Kimberly and online; a real signed event reaching Kimberly's events table; forged and stale events both correctly rejected. Along the way, four real bugs were found and fixed, none of them visible to Part B's mock-based tests: Kimberly's production deployment had never once succeeded since Phase 2 (no env vars), Vercel's default SSO protection was blocking every agent-to-Kimberly call, Clerk's middleware was silently 404ing both agent-facing routes, and the tenant-existence check in `/api/events` could never pass due to RLS ordering. Left: exercising the chat Q&A and Pause/Resume/Kill flows through Kimberly's admin UI, which needs the owner's own Clerk sign-in with MFA — not something this session can or should do on their behalf.
