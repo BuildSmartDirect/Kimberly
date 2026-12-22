@@ -47,15 +47,20 @@ export async function POST(request: Request): Promise<Response> {
     return new Response("Invalid or expired signature.", { status: 401 });
   }
 
-  const [tenantRow] = await db.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, envelope.tenant_id)).limit(1);
-  if (!tenantRow) {
-    return new Response("Unknown tenant_id.", { status: 400 });
-  }
-
   const costCents = envelope.cost_usd !== undefined ? Math.round(envelope.cost_usd * 100) : null;
 
-  const inserted = await withTenant(db, envelope.tenant_id, (tx) =>
-    tx
+  // The tenant-existence check has to run with app.current_tenant_id already
+  // set to the candidate tenant_id: tenants' own RLS policy only lets a row
+  // through when it matches that GUC, so a plain pre-check against the
+  // unscoped `db` always comes back empty, "unknown," even for a real tenant.
+  // Checking inside the same withTenant() block the insert already uses
+  // doesn't weaken isolation — it's only ever confirming the one ID already
+  // present in this signed, verified request.
+  const result = await withTenant(db, envelope.tenant_id, async (tx) => {
+    const [tenantRow] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, envelope.tenant_id)).limit(1);
+    if (!tenantRow) return { unknownTenant: true as const };
+
+    const inserted = await tx
       .insert(events)
       .values({
         tenantId: envelope.tenant_id,
@@ -69,9 +74,14 @@ export async function POST(request: Request): Promise<Response> {
         costCents,
       })
       .onConflictDoNothing({ target: events.eventId })
-      .returning({ id: events.id }),
-  );
-  const isDuplicate = inserted.length === 0;
+      .returning({ id: events.id });
+    return { unknownTenant: false as const, inserted };
+  });
+
+  if (result.unknownTenant) {
+    return new Response("Unknown tenant_id.", { status: 400 });
+  }
+  const isDuplicate = result.inserted.length === 0;
 
   if (!isDuplicate && envelope.severity === "critical" && agent.status !== "paused" && agent.status !== "killed") {
     await db.update(agents).set({ status: "down", updatedAt: new Date() }).where(eq(agents.id, agent.id));

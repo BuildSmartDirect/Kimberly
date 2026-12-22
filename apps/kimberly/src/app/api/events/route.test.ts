@@ -28,6 +28,16 @@ vi.mock("@/lib/db", async () => {
 
   const tx = {
     execute: () => Promise.resolve(),
+    select: () => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          limit: () => {
+            if (table === schema.tenants) return Promise.resolve(state.tenantRow ? [state.tenantRow] : []);
+            return Promise.resolve([]);
+          },
+        }),
+      }),
+    }),
     insert: (table: unknown) => ({
       values: (values: Row) => ({
         onConflictDoNothing: () => ({
