@@ -42,6 +42,17 @@ export const envSchema = z.object({
   AGENT_CREDENTIAL_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, "must be 64 hex characters (32 bytes)"),
   INNGEST_EVENT_KEY: z.string().min(1).optional(),
   INNGEST_SIGNING_KEY: z.string().min(1).optional(),
+
+  // Kimberly-native MFA (Google Authenticator/TOTP second factor for
+  // owner/admin — see packages/auth/src/totp.ts). Two independent keys, not
+  // reused from AGENT_CREDENTIAL_ENCRYPTION_KEY or each other, so
+  // compromising one secret class doesn't unlock another.
+  // MFA_SECRET_ENCRYPTION_KEY: AES-256-GCM key (32 raw bytes, hex-encoded)
+  // for the stored TOTP secret. MFA_STEP_UP_SECRET: HMAC-SHA256 key (32 raw
+  // bytes, hex-encoded) for the step-up cookie that records "this Clerk
+  // session already completed a TOTP check."
+  MFA_SECRET_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, "must be 64 hex characters (32 bytes)"),
+  MFA_STEP_UP_SECRET: z.string().regex(/^[0-9a-f]{64}$/i, "must be 64 hex characters (32 bytes)"),
 });
 
 export type Env = z.infer<typeof envSchema>;

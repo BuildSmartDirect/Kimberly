@@ -11,6 +11,8 @@ const REQUIRED = {
   SUPABASE_SECRET_KEY: "sb_secret_test",
   VOYAGE_API_KEY: "pa-test",
   AGENT_CREDENTIAL_ENCRYPTION_KEY: "a".repeat(64),
+  MFA_SECRET_ENCRYPTION_KEY: "b".repeat(64),
+  MFA_STEP_UP_SECRET: "c".repeat(64),
 };
 
 describe("loadEnv", () => {
@@ -90,6 +92,22 @@ describe("loadEnv", () => {
     expect(() => loadEnv({ ...REQUIRED, AGENT_CREDENTIAL_ENCRYPTION_KEY: "too-short" })).toThrow(
       /AGENT_CREDENTIAL_ENCRYPTION_KEY/,
     );
+  });
+
+  it("rejects a missing MFA_SECRET_ENCRYPTION_KEY", () => {
+    const { MFA_SECRET_ENCRYPTION_KEY: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/MFA_SECRET_ENCRYPTION_KEY/);
+  });
+
+  it("rejects an MFA_SECRET_ENCRYPTION_KEY that isn't 64 hex characters", () => {
+    expect(() => loadEnv({ ...REQUIRED, MFA_SECRET_ENCRYPTION_KEY: "too-short" })).toThrow(
+      /MFA_SECRET_ENCRYPTION_KEY/,
+    );
+  });
+
+  it("rejects a missing MFA_STEP_UP_SECRET", () => {
+    const { MFA_STEP_UP_SECRET: _omit, ...rest } = REQUIRED;
+    expect(() => loadEnv(rest)).toThrow(/MFA_STEP_UP_SECRET/);
   });
 
   it("allows Inngest keys to be unset in development", () => {

@@ -385,3 +385,42 @@ export const agentHealthChecks = pgTable(
     pgPolicy("agent_health_checks_no_tenant_scope", { for: "all", using: sql`true` }),
   ],
 ).enableRLS();
+
+// Kimberly-native MFA — a Google Authenticator/TOTP second factor Kimberly
+// enforces itself for owner/admin roles, independent of Clerk's own native
+// MFA (which needs a paid Clerk plan in production). Tenant-scoped and
+// user-owned, same pattern as `users`/`documents` above, since this is real
+// client data (a per-person credential), not Kimberly operational config
+// like `agents`.
+export const mfaCredentials = pgTable(
+  "mfa_credentials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    userId: uuid("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id),
+    // AES-256-GCM ciphertext of the base32 TOTP secret. Must be reversible
+    // (not hashed) — verifying a code requires the raw secret.
+    encryptedSecret: text("encrypted_secret").notNull(),
+    // Each entry is a sha256 hex digest of one recovery code; entries are
+    // removed on use, so each code is single-use.
+    recoveryCodesHashed: text("recovery_codes_hashed").array().notNull().default([]),
+    // Null until the first successful confirmation code during enrollment;
+    // enrollment isn't considered complete until then.
+    enabledAt: timestamp("enabled_at", { withTimezone: true }),
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    pgPolicy("mfa_credentials_isolation", {
+      for: "all",
+      using: sql`${table.tenantId} = ${currentTenantId}`,
+    }),
+  ],
+).enableRLS();
