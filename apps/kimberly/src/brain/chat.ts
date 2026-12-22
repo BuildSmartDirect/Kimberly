@@ -3,7 +3,7 @@ import "server-only";
 import { anthropic } from "@ai-sdk/anthropic";
 import type { Database } from "@kimberly/db";
 import { conversations, messages, withTenant } from "@kimberly/db";
-import { convertToModelMessages, streamText, tool, type UIMessage } from "ai";
+import { convertToModelMessages, isStepCount, streamText, tool, type UIMessage } from "ai";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -79,6 +79,12 @@ export async function streamKimberlyReply(input: StreamKimberlyReplyInput): Prom
     instructions: input.instructions,
     messages: await convertToModelMessages(input.uiMessages),
     tools: { propose_memory: proposeMemoryTool, call_agent_tool: callAgentToolDefinition(input.db) },
+    // streamText() stops after one step by default — without this, a turn
+    // that calls call_agent_tool ends right after the tool executes, with no
+    // second step for the model to turn that result into a reply, so `text`
+    // comes back empty. 5 steps leaves room for a couple of chained tool
+    // calls (e.g. list campaigns, then get one's stats) plus the final reply.
+    stopWhen: isStepCount(5),
     onEnd: async ({ usage, text }) => {
       const { costCents } = calculateCostCents(input.model, usage.inputTokens ?? 0, usage.outputTokens ?? 0);
 
