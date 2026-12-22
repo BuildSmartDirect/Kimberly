@@ -20,6 +20,9 @@ function base64url(input: Buffer | string): string {
 }
 
 function sign(payloadB64: string, secretHex: string): string {
+  // codeql[js/insufficient-hash]: HMAC-SHA256 signing a cookie with a random
+  // 256-bit key, not hashing a user-chosen password for storage — a slow KDF
+  // (bcrypt/scrypt) would be the wrong primitive here, not a safer one.
   return createHmac("sha256", Buffer.from(secretHex, "hex")).update(payloadB64).digest("base64url");
 }
 
