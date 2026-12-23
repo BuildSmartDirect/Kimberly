@@ -4,6 +4,7 @@ import {
   MfaRequiredError,
   requireRole,
   requireVerifiedSecondFactor,
+  roleRequiresMfa,
   UnauthenticatedError,
 } from "@kimberly/auth";
 import { conversations, messages, ownerProfile, withTenant } from "@kimberly/db";
@@ -20,6 +21,7 @@ import { streamKimberlyReply, toUIMessage } from "@/brain/chat";
 import { assembleSystemPrompt } from "@/brain/system-prompt";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { getStepUpCheckInput } from "@/lib/mfa-step-up";
 import { checkChatRateLimit } from "@/lib/rate-limit";
 
 const uiMessagePart = z.object({ type: z.literal("text"), text: z.string() }).passthrough();
@@ -41,12 +43,14 @@ function extractText(message: z.infer<typeof chatRequestBody>["message"]): strin
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const { userId, sessionClaims } = await auth();
+  const { userId, sessionId, sessionClaims } = await auth();
 
   let actor;
   try {
-    requireVerifiedSecondFactor(sessionClaims);
     actor = await requireRole(db, userId, ["owner", "admin", "staff", "read_only"]);
+    if (roleRequiresMfa(actor.role)) {
+      requireVerifiedSecondFactor(sessionClaims, await getStepUpCheckInput(sessionId));
+    }
   } catch (err) {
     if (err instanceof UnauthenticatedError || err instanceof ForbiddenError || err instanceof MfaRequiredError) {
       return new Response("Not permitted.", { status: 401 });
